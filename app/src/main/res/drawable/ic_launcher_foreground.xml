@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sprechblase mit Häkchen (zugestellt) statt eines Marken-Icons – bleibt im sicheren
+     66dp-Bereich des 108dp-Adaptive-Icon-Rasters, gleiches Muster wie die anderen App-Icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M28,32 h52 a10,10 0 0,1 10,10 v26 a10,10 0 0,1 -10,10 h-30 l-14,14 v-14 h-8 a10,10 0 0,1 -10,-10 v-26 a10,10 0 0,1 10,-10 z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M46,60 l8,8 l16,-18"
+        android:strokeColor="#4CAF7D"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

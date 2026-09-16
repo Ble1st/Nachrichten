@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nachrichten</string>
+
+    <string name="onboarding_title">Standard-SMS-App einrichten</string>
+    <string name="onboarding_body">Nachrichten kann SMS und MMS nur senden und empfangen, wenn diese App als Standard-SMS-App festgelegt ist. Android erlaubt das nur genau einer App gleichzeitig.</string>
+    <string name="onboarding_set_default">Als Standard-SMS-App festlegen</string>
+    <string name="onboarding_permissions_title">Berechtigungen</string>
+    <string name="onboarding_permissions_body">Zusätzlich werden Berechtigungen für SMS und Kontakte benötigt.</string>
+    <string name="onboarding_grant_permissions">Berechtigungen erteilen</string>
+    <string name="onboarding_continue">Weiter</string>
+
+    <string name="conversation_list_title">Nachrichten</string>
+    <string name="conversation_list_empty">Noch keine Unterhaltungen</string>
+    <string name="conversation_list_new">Neue Nachricht</string>
+    <string name="conversation_list_unknown_sender">Unbekannt</string>
+
+    <string name="conversation_input_hint">Nachricht</string>
+    <string name="conversation_send">Senden</string>
+    <string name="conversation_attach">Anhang hinzufügen</string>
+    <string name="conversation_status_sending">Wird gesendet …</string>
+    <string name="conversation_status_sent">Gesendet</string>
+    <string name="conversation_status_delivered">Zugestellt</string>
+    <string name="conversation_status_failed">Fehlgeschlagen</string>
+    <string name="conversation_status_downloading">MMS wird geladen …</string>
+
+    <string name="new_message_title">Neue Nachricht</string>
+    <string name="new_message_to_hint">An</string>
+    <string name="new_message_pick_contact">Kontakt auswählen</string>
+
+    <string name="settings_title">Einstellungen</string>
+    <string name="settings_default_app">Standard-SMS-App</string>
+    <string name="settings_default_app_active">Aktiv</string>
+    <string name="settings_default_app_inactive">Nicht aktiv – antippen zum Ändern</string>
+    <string name="settings_notification_preview_title">Nachrichtentext in Benachrichtigung anzeigen</string>
+    <string name="settings_notification_preview_body">Standardmäßig aus: Benachrichtigungen zeigen nur den Absender, nicht den Inhalt.</string>
+
+    <string name="notification_channel_messages">Nachrichten</string>
+    <string name="notification_new_message_generic">Neue Nachricht</string>
+    <string name="notification_new_message_from">Neue Nachricht von %1$s</string>
+
+    <string name="permission_denied_sms">Ohne SMS-Berechtigungen kann die App keine Nachrichten senden oder empfangen.</string>
+</resources>

@@ -6,10 +6,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.telephony.SmsManager
+import android.util.Log
 import de.ble1st.nachrichten.NachrichtenApp
 import de.ble1st.nachrichten.data.db.MessageStatus
 import de.ble1st.nachrichten.telephony.mmspdu.MmsPduReader
 import java.io.File
+
+private const val TAG = "MmsDownloader"
 
 class MmsDownloader(private val context: Context) {
     fun download(messageId: Long, contentLocation: String) {
@@ -47,7 +50,16 @@ class MmsDownloadResultReceiver : BroadcastReceiver() {
         }
 
         goAsyncIO {
-            val retrieveConf = MmsPduReader.parseRetrieveConf(file.readBytes())
+            // Genau wie beim WAP-Push-Empfang (MmsWapPushReceiver) darf eine kaputte/böswillige
+            // PDU hier nicht die App zum Absturz bringen, sondern muss sauber als fehlgeschlagener
+            // Download behandelt werden.
+            val retrieveConf = runCatching { MmsPduReader.parseRetrieveConf(file.readBytes()) }
+                .getOrElse { error ->
+                    Log.w(TAG, "Konnte heruntergeladene MMS-PDU nicht parsen (messageId=$messageId)", error)
+                    app.messageRepository.updateMessageStatus(messageId, MessageStatus.FAILED)
+                    file.delete()
+                    return@goAsyncIO
+                }
             val (threadId, _) = app.messageRepository.completeIncomingMms(
                 placeholderMessageId = messageId,
                 from = retrieveConf.from,

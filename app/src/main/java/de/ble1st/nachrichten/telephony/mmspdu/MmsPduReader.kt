@@ -85,12 +85,25 @@ object MmsPduReader {
         return value?.substringBefore("/TYPE=")
     }
 
+    /** Jeder Multipart-Eintrag braucht mindestens HeadersLen + DataLen + ein Content-Type-Byte. */
+    private const val MIN_BYTES_PER_MULTIPART_ENTRY = 3
+
     private fun decodeMultipartEntries(cursor: Cursor): List<MmsPart> {
         val count = WspCodec.readUintvar(cursor).toInt()
+        // Ohne diese Plausibilitätsprüfung könnte eine böswillige PDU einen riesigen count
+        // vortäuschen und die ArrayList-Vorallokation direkt in einen OutOfMemoryError laufen
+        // lassen, bevor überhaupt ein einziger Part gelesen wurde.
+        val maxPossibleParts = cursor.remaining() / MIN_BYTES_PER_MULTIPART_ENTRY
+        if (count < 0 || count > maxPossibleParts) {
+            throw MmsPduParseException("Unplausible Multipart-Anzahl: $count")
+        }
         val parts = ArrayList<MmsPart>(count)
         repeat(count) {
             val headersLen = WspCodec.readUintvar(cursor).toInt()
             val dataLen = WspCodec.readUintvar(cursor).toInt()
+            if (headersLen < 0 || dataLen < 0) {
+                throw MmsPduParseException("Negative Länge in Multipart-Eintrag (headersLen=$headersLen, dataLen=$dataLen)")
+            }
             val headersEnd = cursor.pos + headersLen
             val contentType = readEntryContentType(cursor)
             var fileName = ""
@@ -115,16 +128,25 @@ object MmsPduReader {
         return parts
     }
 
+    /** WSP kennt für Content-Type drei Kodierungsformen, unterscheidbar am ersten Byte:
+     * 0-31 = Value-Length-Form (Länge, dann i.d.R. ein Text-String als Media-Type), 32-127 =
+     * Text-String-Form (NUL-terminierter Media-Type ohne vorangestellte Länge), 128-255 =
+     * Short-Integer-Form (ein einzelnes Byte, well-known Media-Type-Code). */
     private fun readEntryContentType(cursor: Cursor): String {
-        return if (cursor.peek() <= 31) {
-            val len = WspCodec.readValueLength(cursor)
-            val end = cursor.pos + len
-            val text = WspCodec.readTextString(cursor)
-            cursor.pos = end
-            text.substringBefore(";").trim()
-        } else {
-            cursor.readByte()
-            "application/octet-stream"
+        val marker = cursor.peek()
+        return when {
+            marker <= 31 -> {
+                val len = WspCodec.readValueLength(cursor)
+                val end = cursor.pos + len
+                val text = WspCodec.readTextString(cursor)
+                cursor.pos = end
+                text.substringBefore(";").trim()
+            }
+            marker < 128 -> WspCodec.readTextString(cursor).substringBefore(";").trim()
+            else -> {
+                cursor.readByte()
+                "application/octet-stream"
+            }
         }
     }
 }

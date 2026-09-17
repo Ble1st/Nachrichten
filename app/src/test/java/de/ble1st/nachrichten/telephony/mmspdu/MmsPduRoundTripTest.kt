@@ -1,8 +1,10 @@
 package de.ble1st.nachrichten.telephony.mmspdu
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayOutputStream
 
 class MmsPduRoundTripTest {
     @Test
@@ -78,5 +80,99 @@ class MmsPduRoundTripTest {
     private fun assertArrayEqualsBytes(expected: ByteArray, actual: ByteArray) {
         assertEquals(expected.size, actual.size)
         expected.indices.forEach { i -> assertEquals(expected[i], actual[i]) }
+    }
+
+    // --- Robustheit gegen kaputte/böswillige m-retrieve-conf-PDUs (Audit-Punkte 1, 3, 4, 6) ---
+
+    /** Baut eine minimale m-retrieve-conf-PDU mit genau einem Multipart-Eintrag von Hand
+     * zusammen, damit die Header/Data-Bytes des Eintrags gezielt manipuliert werden können
+     * (MmsPduWriter erzeugt Content-Type immer in Value-Length-Form und kann daher die
+     * Text-String-Form nicht abdecken). */
+    private fun buildRetrieveConfWithSingleEntry(entryBytes: ByteArray, partCount: ByteArray = WspCodec.uintvar(1)): ByteArray {
+        val out = ByteArrayOutputStream()
+        out.write(WspCodec.shortInteger(MmsHeaders.FIELD_MESSAGE_TYPE).toInt())
+        out.write(MmsHeaders.TYPE_RETRIEVE_CONF)
+        out.write(WspCodec.shortInteger(MmsHeaders.FIELD_CONTENT_TYPE).toInt())
+        out.write(WspCodec.generalFormText("application/vnd.wap.multipart.mixed"))
+        out.write(partCount)
+        out.write(entryBytes)
+        return out.toByteArray()
+    }
+
+    private fun buildMultipartEntry(contentTypeBytes: ByteArray, fileName: String, data: ByteArray): ByteArray {
+        val headers = ByteArrayOutputStream().apply {
+            write(contentTypeBytes)
+            write(WspCodec.shortInteger(MmsHeaders.FIELD_CONTENT_LOCATION).toInt())
+            write(WspCodec.textString(fileName))
+        }.toByteArray()
+
+        val out = ByteArrayOutputStream()
+        out.write(WspCodec.uintvar(headers.size.toLong()))
+        out.write(WspCodec.uintvar(data.size.toLong()))
+        out.write(headers)
+        out.write(data)
+        return out.toByteArray()
+    }
+
+    @Test
+    fun `content-type in text-string form is decoded correctly instead of falling back to octet-stream`() {
+        // Erstes Byte von "image/jpeg" (0x69) liegt im Bereich 32-127 -> Text-String-Form ohne
+        // vorangestellte Value-Length, siehe WSP-Spezifikation.
+        val contentTypeBytes = WspCodec.textString("image/jpeg")
+        val entry = buildMultipartEntry(contentTypeBytes, "photo.jpg", byteArrayOf(0xFF.toByte(), 0xD8.toByte()))
+        val pdu = buildRetrieveConfWithSingleEntry(entry)
+
+        val parsed = MmsPduReader.parseRetrieveConf(pdu)
+
+        assertEquals(1, parsed.parts.size)
+        assertEquals("image/jpeg", parsed.parts[0].contentType)
+        assertEquals("photo.jpg", parsed.parts[0].fileName)
+    }
+
+    @Test
+    fun `path traversal attempt in content-location survives the reader unmodified`() {
+        // Der Reader selbst sanitisiert den Dateinamen bewusst nicht (das übernimmt
+        // MessageRepository.sanitizeAttachmentFileName vor dem Anlegen der Datei) - dieser Test
+        // dokumentiert, dass ein böswilliger Content-Location-Wert unverändert bei MmsPart
+        // ankommt und die Absicherung tatsächlich auf der Speicher-Seite passieren muss.
+        val maliciousFileName = "../../../data/data/de.ble1st.nachrichten/databases/nachrichten.db"
+        val contentTypeBytes = WspCodec.generalFormText("application/octet-stream")
+        val entry = buildMultipartEntry(contentTypeBytes, maliciousFileName, byteArrayOf(0x01))
+        val pdu = buildRetrieveConfWithSingleEntry(entry)
+
+        val parsed = MmsPduReader.parseRetrieveConf(pdu)
+
+        assertEquals(maliciousFileName, parsed.parts[0].fileName)
+    }
+
+    @Test
+    fun `absurdly large multipart count throws a parse exception instead of pre-allocating an oversized list`() {
+        val hugeCount = WspCodec.uintvar((Int.MAX_VALUE - 1).toLong())
+        // Es folgt kaum noch Puffer - die Anzahl steht in keinem Verhältnis zu den verbleibenden
+        // Bytes und muss abgelehnt werden, statt eine riesige ArrayList vorzuallozieren.
+        val pdu = buildRetrieveConfWithSingleEntry(entryBytes = byteArrayOf(0x00, 0x00), partCount = hugeCount)
+
+        assertThrows(MmsPduParseException::class.java) { MmsPduReader.parseRetrieveConf(pdu) }
+    }
+
+    @Test
+    fun `oversized data length in a multipart entry throws a parse exception instead of crashing`() {
+        val contentTypeBytes = WspCodec.generalFormText("application/octet-stream")
+        val headers = ByteArrayOutputStream().apply {
+            write(contentTypeBytes)
+            write(WspCodec.shortInteger(MmsHeaders.FIELD_CONTENT_LOCATION).toInt())
+            write(WspCodec.textString("a.bin"))
+        }.toByteArray()
+
+        val entry = ByteArrayOutputStream().apply {
+            write(WspCodec.uintvar(headers.size.toLong()))
+            // dataLen behauptet weit mehr Bytes, als überhaupt im Puffer folgen.
+            write(WspCodec.uintvar(50_000_000L))
+            write(headers)
+            write(byteArrayOf(0x01, 0x02, 0x03))
+        }.toByteArray()
+        val pdu = buildRetrieveConfWithSingleEntry(entry)
+
+        assertThrows(MmsPduParseException::class.java) { MmsPduReader.parseRetrieveConf(pdu) }
     }
 }

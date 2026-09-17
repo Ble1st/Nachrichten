@@ -1,7 +1,10 @@
 package de.ble1st.nachrichten.telephony.mmspdu
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WspCodecTest {
@@ -101,5 +104,62 @@ class WspCodecTest {
         val cursor = WspCodec.Cursor(byteArrayOf(WspCodec.shortInteger(42), 0x01))
         WspCodec.skipUnknownValue(cursor)
         assertEquals(1, cursor.pos)
+    }
+
+    // --- Robustheit gegen kaputte/böswillige PDUs (Audit-Punkte 4 und 7) ---
+
+    @Test
+    fun `readByte past the end of the buffer throws a parse exception instead of a raw runtime exception`() {
+        val cursor = WspCodec.Cursor(byteArrayOf(0x01))
+        cursor.readByte()
+        assertThrows(MmsPduParseException::class.java) { cursor.readByte() }
+    }
+
+    @Test
+    fun `readBytes with a length exceeding the remaining buffer throws a parse exception`() {
+        val cursor = WspCodec.Cursor(byteArrayOf(0x01, 0x02))
+        assertThrows(MmsPduParseException::class.java) { cursor.readBytes(100) }
+    }
+
+    @Test
+    fun `hasRemaining is false and stays safe once pos is pushed past the end`() {
+        val cursor = WspCodec.Cursor(byteArrayOf(0x01, 0x02), pos = 50)
+        assertFalse(cursor.hasRemaining())
+    }
+
+    @Test
+    fun `hasRemaining is false and stays safe for a negative pos`() {
+        // Ein korrupter/böswilliger Längenwert an anderer Stelle könnte pos rechnerisch negativ
+        // werden lassen (z.B. "cursor.pos = cursor.pos + laenge" mit negativer Länge).
+        val cursor = WspCodec.Cursor(byteArrayOf(0x01, 0x02), pos = -5)
+        assertFalse(cursor.hasRemaining())
+        assertThrows(MmsPduParseException::class.java) { cursor.readByte() }
+    }
+
+    @Test
+    fun `readValueLength rejects a length quote announcing more bytes than remain in the buffer`() {
+        // Length-Quote (0x1F) gefolgt von einem Uintvar, der eine absurd große Länge behauptet.
+        val cursor = WspCodec.Cursor(byteArrayOf(WspCodec.LENGTH_QUOTE.toByte(), 0x7F, 0x01, 0x02))
+        assertThrows(MmsPduParseException::class.java) { WspCodec.readValueLength(cursor) }
+    }
+
+    @Test
+    fun `readLongInteger with an oversized length byte throws a parse exception instead of crashing`() {
+        // Erstes Byte kündigt 255 Längen-Oktette an, der Puffer hat aber nur 2 weitere Bytes.
+        val cursor = WspCodec.Cursor(byteArrayOf(0xFF.toByte(), 0x01, 0x02))
+        assertThrows(MmsPduParseException::class.java) { WspCodec.readLongInteger(cursor) }
+    }
+
+    @Test
+    fun `slice with an out-of-range end throws a parse exception`() {
+        assertThrows(MmsPduParseException::class.java) { WspCodec.Cursor(byteArrayOf(0x01)).slice(0, 5) }
+    }
+
+    @Test
+    fun `valid reads still succeed after bounds checks were added`() {
+        val cursor = WspCodec.Cursor(byteArrayOf(0x01, 0x02, 0x03))
+        assertTrue(cursor.hasRemaining())
+        assertArrayEquals(byteArrayOf(0x01, 0x02, 0x03), cursor.readBytes(3))
+        assertFalse(cursor.hasRemaining())
     }
 }

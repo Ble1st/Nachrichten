@@ -39,7 +39,7 @@ class MessageRepository(
         val normalized = normalizeAddress(address)
         db.threadDao().findByParticipants(normalized)?.let { return it }
         val displayName = contactRepository.displayNameFor(address)
-        val id = db.threadDao().upsert(
+        val insertedId = db.threadDao().insertIgnore(
             ThreadEntity(
                 participants = normalized,
                 displayName = displayName,
@@ -47,6 +47,10 @@ class MessageRepository(
                 lastMessageTimestamp = 0L,
             ),
         )
+        // insertedId == -1 bedeutet: der Unique-Index auf "participants" hat den Insert
+        // ignoriert, weil ein paralleler Aufruf (z.B. gleichzeitig eingehende SMS/MMS) den
+        // Thread zwischen dem findByParticipants() oben und hier bereits angelegt hat.
+        val id = if (insertedId != -1L) insertedId else db.threadDao().findByParticipants(normalized)!!.id
         return db.threadDao().getById(id)!!
     }
 
@@ -190,15 +194,26 @@ class MessageRepository(
     }
 
     private suspend fun saveAttachment(messageId: Long, part: MmsPart) {
-        val safeName = "${messageId}_${part.fileName.ifBlank { "anhang" }}"
-        val file = File(attachmentsDir, safeName)
+        val dir = attachmentsDir
+        val relativePath = "${messageId}_${sanitizeAttachmentFileName(part.fileName)}"
+        val file = File(dir, relativePath)
+        // part.fileName stammt bei eingehenden MMS unvalidiert aus dem Content-Location-Header
+        // der PDU (siehe MmsPduReader); sanitizeAttachmentFileName() entfernt zwar bereits
+        // Pfadanteile/".."/Steuerzeichen, aber ein zusätzlicher Canonical-Path-Vergleich stellt
+        // sicher, dass der Anhang unabhängig von künftigen Änderungen nie außerhalb von
+        // attachmentsDir landen kann (Path-Traversal-Schutz in Tiefe).
+        val canonicalDir = dir.canonicalFile
+        val canonicalFile = file.canonicalFile
+        if (canonicalFile.parentFile != canonicalDir) {
+            throw SecurityException("Unsicherer Anhang-Pfad für Nachricht $messageId")
+        }
         file.writeBytes(part.data)
         db.attachmentDao().insert(
             AttachmentEntity(
                 messageId = messageId,
                 contentType = part.contentType,
                 fileName = part.fileName,
-                relativePath = safeName,
+                relativePath = relativePath,
                 sizeBytes = part.data.size.toLong(),
             ),
         )
@@ -207,4 +222,19 @@ class MessageRepository(
     suspend fun saveOutgoingAttachment(messageId: Long, part: MmsPart) = saveAttachment(messageId, part)
 
     private fun normalizeAddress(address: String): String = address.filter { it.isDigit() || it == '+' }
+}
+
+/** Reduziert einen (potenziell böswilligen) Anhang-Dateinamen auf einen sicheren Basisnamen:
+ * kein Pfadanteil, keine Steuerzeichen/Nullbytes und kein "..", damit daraus gebaute Dateien
+ * garantiert innerhalb von attachmentsDir bleiben. Als Top-Level-Funktion (statt Methode auf
+ * MessageRepository) direkt ohne Context/DB unit-testbar. */
+internal fun sanitizeAttachmentFileName(rawName: String): String {
+    val nameOnly = File(rawName).name
+    val cleaned = nameOnly.filter { it.code >= 0x20 && it.code != 0x7F }
+    val safe = if (cleaned.isBlank() || cleaned == "." || cleaned == ".." || cleaned.contains("..")) {
+        ""
+    } else {
+        cleaned
+    }
+    return safe.ifBlank { "anhang" }
 }

@@ -3,6 +3,11 @@ package de.ble1st.nachrichten.telephony.mmspdu
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 
+/** Wird geworfen, wenn eine MMS-PDU strukturell ungültig ist (kaputte oder böswillig
+ * manipulierte Längen-/Zählfelder). Ersetzt rohe Java-Runtime-Exceptions (z.B.
+ * ArrayIndexOutOfBoundsException) durch einen für Aufrufer eindeutig erkennbaren Fehlerfall. */
+class MmsPduParseException(message: String) : Exception(message)
+
 /**
  * Encoder/Decoder für die binären WSP-Grundbausteine, die das MMS-PDU-Format
  * (OMA-WAP-230-WSP, OMA-MMS-ENC) benutzt: Uintvar, Value-Length, Short-/Long-Integer,
@@ -107,16 +112,37 @@ object WspCodec {
     }
 
     class Cursor(private val data: ByteArray, var pos: Int = 0) {
-        fun hasRemaining(): Boolean = pos < data.size
-        fun peek(): Int = data[pos].toInt() and 0xFF
-        fun readByte(): Int = (data[pos++].toInt() and 0xFF)
+        // pos < 0 kann entstehen, wenn ein korrupter/böswilliger Längenwert an anderer Stelle
+        // direkt auf cursor.pos addiert wurde (z.B. "cursor.pos = end"); ohne die untere Grenze
+        // hier würde hasRemaining() das fälschlich als "noch Daten vorhanden" werten.
+        fun hasRemaining(): Boolean = pos in 0 until data.size
+        fun peek(): Int {
+            checkBounds(pos, 1)
+            return data[pos].toInt() and 0xFF
+        }
+        fun readByte(): Int {
+            checkBounds(pos, 1)
+            return (data[pos++].toInt() and 0xFF)
+        }
         fun readBytes(n: Int): ByteArray {
+            checkBounds(pos, n)
             val out = data.copyOfRange(pos, pos + n)
             pos += n
             return out
         }
-        fun remaining(): Int = data.size - pos
-        fun slice(start: Int, end: Int): ByteArray = data.copyOfRange(start, end)
+        fun remaining(): Int = (data.size - pos).coerceAtLeast(0)
+        fun slice(start: Int, end: Int): ByteArray {
+            if (start < 0 || end < start || end > data.size) {
+                throw MmsPduParseException("Ungültiger Bereich in der MMS-PDU: [$start, $end)")
+            }
+            return data.copyOfRange(start, end)
+        }
+
+        private fun checkBounds(from: Int, length: Int) {
+            if (length < 0 || from < 0 || from > data.size - length) {
+                throw MmsPduParseException("Ungültiger Lesezugriff in der MMS-PDU (pos=$from, len=$length, size=${data.size})")
+            }
+        }
     }
 
     fun readUintvar(cursor: Cursor): Long {
@@ -133,11 +159,17 @@ object WspCodec {
      * steht danach direkt hinter der Längenangabe (nicht hinter den Nutzdaten selbst). */
     fun readValueLength(cursor: Cursor): Int {
         val first = cursor.readByte()
-        return if (first < LENGTH_QUOTE) {
+        val length = if (first < LENGTH_QUOTE) {
             first
         } else {
             readUintvar(cursor).toInt()
         }
+        // Eine Value-Length, die mehr Bytes ankündigt als überhaupt noch im Puffer stehen, kann
+        // nur aus einer kaputten/böswilligen PDU stammen (Grundlage für Punkt 4 und 7 im Audit).
+        if (length < 0 || length > cursor.remaining()) {
+            throw MmsPduParseException("Unplausible Value-Length: $length (verbleibend: ${cursor.remaining()})")
+        }
+        return length
     }
 
     fun readTextString(cursor: Cursor): String {

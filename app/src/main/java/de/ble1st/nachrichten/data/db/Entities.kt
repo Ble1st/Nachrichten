@@ -11,7 +11,13 @@ enum class MessageStatus { SENDING, SENT, DELIVERED, FAILED, DOWNLOADING, RECEIV
 
 enum class MessageKind { SMS, MMS }
 
-@Entity(tableName = "threads")
+@Entity(
+    tableName = "threads",
+    // Verhindert, dass zwei gleichzeitig eingehende SMS/MMS (Race Condition bei
+    // check-then-insert in MessageRepository.threadFor) doppelte Threads für dieselben
+    // Teilnehmer anlegen.
+    indices = [Index(value = ["participants"], unique = true)],
+)
 data class ThreadEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     /** Kommagetrennte, normalisierte Telefonnummern der Teilnehmer (ohne uns selbst). */

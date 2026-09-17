@@ -22,6 +22,13 @@ interface ThreadDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(thread: ThreadEntity): Long
 
+    /** Für die Race-Condition-Absicherung in MessageRepository.threadFor(): liefert -1 statt
+     * den Unique-Index auf "participants" zu verletzen, wenn ein anderer Aufruf den Thread
+     * inzwischen bereits angelegt hat (OnConflictStrategy.REPLACE wäre hier gefährlich, weil es
+     * den bestehenden Thread inkl. seiner Nachrichten per CASCADE löschen und neu anlegen würde). */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(thread: ThreadEntity): Long
+
     @Query("UPDATE threads SET unreadCount = 0 WHERE id = :id")
     suspend fun clearUnread(id: Long)
 

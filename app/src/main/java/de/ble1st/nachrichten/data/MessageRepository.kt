@@ -353,6 +353,10 @@ class MessageRepository(
         )
     }
 
+    suspend fun deleteThread(threadId: Long) {
+        db.threadDao().getById(threadId)?.let { db.threadDao().delete(it) }
+    }
+
     private companion object {
         const val UNKNOWN_SENDER = "Unbekannt"
         const val SNIPPET_MMS = "MMS"

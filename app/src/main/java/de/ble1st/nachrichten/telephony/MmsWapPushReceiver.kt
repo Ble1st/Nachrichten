@@ -19,9 +19,11 @@ class MmsWapPushReceiver : BroadcastReceiver() {
             val repository = app.messageRepository
             val messageId = repository.insertIncomingMmsPlaceholder(notification.contentLocation, notification.from, subscriptionId)
                 ?: return@goAsyncIO
-            if (!MmsDownloader(app).download(messageId, notification.contentLocation, subscriptionId)) {
-                repository.markDownloadFailed(messageId)
-            }
+            
+            // Zero-Click-Defense: Auto-Download für MMS ist deaktiviert.
+            // PDU wird nur als fehlgeschlagener Download vermerkt und muss
+            // manuell durch den Nutzer angestoßen werden.
+            repository.markDownloadFailed(messageId)
         }
     }
 }

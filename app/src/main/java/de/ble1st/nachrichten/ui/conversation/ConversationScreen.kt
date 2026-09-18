@@ -32,7 +32,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.PlatformImeOptions
+import android.view.inputmethod.EditorInfo
 import androidx.compose.material3.Text
+
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.PlatformImeOptions
+import android.view.inputmethod.EditorInfo
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -164,6 +172,21 @@ fun ConversationScreen(threadId: Long, onBack: () -> Unit) {
                         placeholder = {
                             Text(stringResource(if (canReply) R.string.conversation_input_hint else R.string.conversation_reply_not_possible))
                         },
+                        supportingText = {
+                            val isGsm = input.all { ch ->
+                                // Very basic GSM 7-bit check (just ascii for simplicity or we can do better)
+                                ch.code in 0x00..0x7F || ch == '€'
+                            }
+                            val limit = if (isGsm) 160 else 70
+                            val msgCount = (input.length / limit) + 1
+                            val remaining = limit - (input.length % limit)
+                            val type = if (isGsm) "GSM" else "Unicode"
+                            Text("$remaining / $limit ($type) - Msg: $msgCount")
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            platformImeOptions = PlatformImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)
+                        ),
+
                     )
                     IconButton(enabled = canReply, onClick = {
                         if (pendingAttachments.isEmpty()) {

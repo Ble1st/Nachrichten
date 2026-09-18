@@ -17,6 +17,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.PlatformImeOptions
+import android.view.inputmethod.EditorInfo
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -69,6 +73,10 @@ fun NewMessageScreen(onBack: () -> Unit, onThreadReady: (Long) -> Unit) {
                     onValueChange = { address = it },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.new_message_to_hint)) },
+                    keyboardOptions = KeyboardOptions(
+                        platformImeOptions = PlatformImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)
+                    ),
+
                     trailingIcon = {
                         IconButton(onClick = { contactPicker.launch(null) }) {
                             Icon(Icons.Filled.Contacts, contentDescription = stringResource(R.string.new_message_pick_contact))

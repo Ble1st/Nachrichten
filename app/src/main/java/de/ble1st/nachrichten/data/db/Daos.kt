@@ -10,7 +10,16 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ThreadDao {
-    @Query("SELECT * FROM threads ORDER BY lastMessageTimestamp DESC")
+    /** Platzhalter-Threads für MMS ohne bekannten Absender bleiben verborgen, solange sie nur laden;
+     * mit fehlgeschlagenem Download erscheinen sie, damit der Nutzer ihn wiederholen kann. */
+    @Query(
+        """
+        SELECT * FROM threads
+        WHERE participants NOT LIKE 'pending:%'
+           OR EXISTS (SELECT 1 FROM messages WHERE messages.threadId = threads.id AND messages.status = 'FAILED')
+        ORDER BY lastMessageTimestamp DESC
+        """,
+    )
     fun observeThreads(): Flow<List<ThreadEntity>>
 
     @Query("SELECT * FROM threads WHERE id = :id")
@@ -18,6 +27,9 @@ interface ThreadDao {
 
     @Query("SELECT * FROM threads WHERE participants = :participants LIMIT 1")
     suspend fun findByParticipants(participants: String): ThreadEntity?
+
+    @Query("SELECT participants FROM threads WHERE participants NOT LIKE 'pending:%'")
+    suspend fun allParticipants(): List<String>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(thread: ThreadEntity): Long
@@ -28,6 +40,9 @@ interface ThreadDao {
      * den bestehenden Thread inkl. seiner Nachrichten per CASCADE löschen und neu anlegen würde). */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(thread: ThreadEntity): Long
+
+    @Update
+    suspend fun update(thread: ThreadEntity)
 
     @Query("UPDATE threads SET unreadCount = 0 WHERE id = :id")
     suspend fun clearUnread(id: Long)
@@ -50,6 +65,14 @@ interface MessageDao {
     @Query("SELECT COUNT(*) FROM messages WHERE threadId = :threadId")
     suspend fun countForThread(threadId: Long): Int
 
+    @Query("SELECT subscriptionId FROM messages WHERE threadId = :threadId AND subscriptionId != -1 ORDER BY timestamp DESC LIMIT 1")
+    suspend fun lastSubscriptionId(threadId: Long): Int?
+
+    /** Statusübergang nur aus dem erwarteten Ausgangszustand: Die Zeilenanzahl zeigt, ob genau
+     * dieser Aufruf den Übergang vollzogen hat (Grundlage für "Provider-Eintrag genau einmal"). */
+    @Query("UPDATE messages SET status = :to WHERE id = :id AND status = :from")
+    suspend fun transitionStatus(id: Long, from: MessageStatus, to: MessageStatus): Int
+
     @Insert
     suspend fun insert(message: MessageEntity): Long
 
@@ -64,6 +87,18 @@ interface AttachmentDao {
 
     @Insert
     suspend fun insert(attachment: AttachmentEntity): Long
+}
+
+@Dao
+interface SmsPartReportDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(report: SmsPartReportEntity)
+
+    @Query("SELECT * FROM sms_part_reports WHERE messageId = :messageId AND type = :type")
+    suspend fun reports(messageId: Long, type: String): List<SmsPartReportEntity>
+
+    @Query("DELETE FROM sms_part_reports WHERE messageId = :messageId")
+    suspend fun deleteFor(messageId: Long)
 }
 
 @Dao

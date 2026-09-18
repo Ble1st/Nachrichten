@@ -24,11 +24,14 @@ data class MmsPart(
 data class MmsNotificationIndication(
     val transactionId: String,
     val contentLocation: String,
+    val from: String? = null,
 )
 
 /** Ergebnis des Decodierens einer m-retrieve-conf-PDU (heruntergeladene MMS-Nachricht). */
 data class MmsRetrieveConf(
     val from: String?,
+    val to: List<String> = emptyList(),
+    val cc: List<String> = emptyList(),
     val subject: String?,
     val date: Long?,
     val parts: List<MmsPart>,

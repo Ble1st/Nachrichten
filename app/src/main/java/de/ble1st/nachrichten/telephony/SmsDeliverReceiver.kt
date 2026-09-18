@@ -19,13 +19,16 @@ class SmsDeliverReceiver : BroadcastReceiver() {
 
         val address = messages[0].originatingAddress ?: return
         val body = messages.joinToString("") { it.messageBody ?: "" }
-        val timestamp = messages[0].timestampMillis
+        // Die Zeit der SMS-Zentrale kann falsch gehen oder in einer anderen Zone liegen; sortiert
+        // wird nach Empfangszeit, die SMSC-Zeit landet nur als DATE_SENT im Provider.
+        val receivedAt = System.currentTimeMillis()
+        val sentAt = messages[0].timestampMillis
+        val subscriptionId = subscriptionIdFrom(intent)
 
         val app = context.applicationContext as NachrichtenApp
         goAsyncIO {
-            val (threadId, _) = app.messageRepository.insertIncomingSms(address, body, timestamp)
-            val displayName = app.contactRepository.displayNameFor(address)
-            app.notifier.notifyNewMessage(threadId, displayName, body)
+            val stored = app.messageRepository.insertIncomingSms(address, body, receivedAt, sentAt, subscriptionId)
+            app.notifier.notifyNewMessage(stored.threadId, stored.threadDisplayName, body)
         }
     }
 }

@@ -1,5 +1,6 @@
 package de.ble1st.nachrichten.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -20,7 +21,8 @@ enum class MessageKind { SMS, MMS }
 )
 data class ThreadEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    /** Kommagetrennte, normalisierte Telefonnummern der Teilnehmer (ohne uns selbst). */
+    /** Sortierte, kommagetrennte Adressschlüssel der Teilnehmer ohne uns selbst, siehe
+     * [de.ble1st.nachrichten.data.address.AddressKeys]. Zugleich die Adressen, an die geantwortet wird. */
     val participants: String,
     val displayName: String,
     val lastMessageSnippet: String,
@@ -51,7 +53,36 @@ data class MessageEntity(
     val timestamp: Long,
     /** Für MMS: Transaktions-ID (Senden) bzw. Content-Location (Empfangen) zur Zuordnung. */
     val mmsReferenceId: String? = null,
+    /** SIM, über die empfangen bzw. gesendet wurde; -1 = Standard-SIM des Systems. */
+    @ColumnInfo(defaultValue = "-1") val subscriptionId: Int = -1,
 )
+
+/** Rückmeldungen einzelner Teile einer mehrteiligen SMS (Sende- und Zustellbericht getrennt),
+ * damit Status und Provider-Eintrag erst nach dem letzten Teil gesetzt werden – auch wenn der
+ * Prozess zwischen zwei Rückmeldungen beendet wurde. */
+@Entity(
+    tableName = "sms_part_reports",
+    primaryKeys = ["messageId", "type", "partIndex"],
+    foreignKeys = [
+        ForeignKey(
+            entity = MessageEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["messageId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+)
+data class SmsPartReportEntity(
+    val messageId: Long,
+    val type: String,
+    val partIndex: Int,
+    val success: Boolean,
+) {
+    companion object {
+        const val TYPE_SENT = "SENT"
+        const val TYPE_DELIVERED = "DELIVERED"
+    }
+}
 
 @Entity(
     tableName = "attachments",

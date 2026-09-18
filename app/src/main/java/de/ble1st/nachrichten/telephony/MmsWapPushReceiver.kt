@@ -12,11 +12,16 @@ class MmsWapPushReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val data = intent.getByteArrayExtra("data") ?: return
         val notification = runCatching { MmsPduReader.parseNotificationInd(data) }.getOrNull() ?: return
+        val subscriptionId = subscriptionIdFrom(intent)
 
         val app = context.applicationContext as NachrichtenApp
         goAsyncIO {
-            val messageId = app.messageRepository.insertIncomingMmsPlaceholder(notification.contentLocation)
-            MmsDownloader(app).download(messageId, notification.contentLocation)
+            val repository = app.messageRepository
+            val messageId = repository.insertIncomingMmsPlaceholder(notification.contentLocation, notification.from, subscriptionId)
+                ?: return@goAsyncIO
+            if (!MmsDownloader(app).download(messageId, notification.contentLocation, subscriptionId)) {
+                repository.markDownloadFailed(messageId)
+            }
         }
     }
 }

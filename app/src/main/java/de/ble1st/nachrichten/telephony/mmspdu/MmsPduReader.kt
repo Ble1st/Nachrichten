@@ -17,6 +17,7 @@ object MmsPduReader {
         val cursor = Cursor(bytes)
         var transactionId: String? = null
         var contentLocation: String? = null
+        var from: String? = null
 
         while (cursor.hasRemaining()) {
             val fieldByte = cursor.peek()
@@ -26,6 +27,7 @@ object MmsPduReader {
                     MmsHeaders.FIELD_MESSAGE_TYPE -> cursor.readByte()
                     MmsHeaders.FIELD_TRANSACTION_ID -> transactionId = WspCodec.readTextString(cursor)
                     MmsHeaders.FIELD_CONTENT_LOCATION -> contentLocation = WspCodec.readTextString(cursor)
+                    MmsHeaders.FIELD_FROM -> from = readFromAddress(cursor)
                     else -> WspCodec.skipUnknownValue(cursor)
                 }
             } else {
@@ -37,12 +39,15 @@ object MmsPduReader {
         return MmsNotificationIndication(
             transactionId = transactionId.orEmpty(),
             contentLocation = requireNotNull(contentLocation) { "m-notification-ind ohne Content-Location" },
+            from = from,
         )
     }
 
     fun parseRetrieveConf(bytes: ByteArray): MmsRetrieveConf {
         val cursor = Cursor(bytes)
         var from: String? = null
+        val to = ArrayList<String>()
+        val cc = ArrayList<String>()
         var subject: String? = null
         var date: Long? = null
 
@@ -62,6 +67,8 @@ object MmsPduReader {
             when (code) {
                 MmsHeaders.FIELD_MESSAGE_TYPE -> cursor.readByte()
                 MmsHeaders.FIELD_FROM -> from = readFromAddress(cursor)
+                MmsHeaders.FIELD_TO -> to.add(stripAddressType(WspCodec.readEncodedStringValue(cursor)))
+                MmsHeaders.FIELD_CC -> cc.add(stripAddressType(WspCodec.readEncodedStringValue(cursor)))
                 MmsHeaders.FIELD_SUBJECT -> subject = WspCodec.readEncodedStringValue(cursor)
                 MmsHeaders.FIELD_DATE -> date = WspCodec.readLongInteger(cursor)
                 else -> WspCodec.skipUnknownValue(cursor)
@@ -69,7 +76,7 @@ object MmsPduReader {
         }
 
         val parts = if (cursor.hasRemaining()) decodeMultipartEntries(cursor) else emptyList()
-        return MmsRetrieveConf(from = from, subject = subject, date = date, parts = parts)
+        return MmsRetrieveConf(from = from, to = to, cc = cc, subject = subject, date = date, parts = parts)
     }
 
     private fun readFromAddress(cursor: Cursor): String? {
@@ -82,8 +89,10 @@ object MmsPduReader {
             null
         }
         cursor.pos = end
-        return value?.substringBefore("/TYPE=")
+        return value?.let(::stripAddressType)
     }
+
+    private fun stripAddressType(address: String): String = address.substringBefore("/TYPE=")
 
     /** Jeder Multipart-Eintrag braucht mindestens HeadersLen + DataLen + ein Content-Type-Byte. */
     private const val MIN_BYTES_PER_MULTIPART_ENTRY = 3

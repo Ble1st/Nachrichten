@@ -53,6 +53,7 @@ class MmsPduRoundTripTest {
         val parsed = MmsPduReader.parseRetrieveConf(patched)
 
         assertEquals("Schau mal!", parsed.text)
+        assertEquals(listOf("+491701234567", "+491709876543"), parsed.to)
         assertEquals(1, parsed.attachments.size)
         assertEquals("image/jpeg", parsed.attachments[0].contentType)
         assertEquals("photo.jpg", parsed.attachments[0].fileName)
@@ -75,6 +76,38 @@ class MmsPduRoundTripTest {
         val parsed = MmsPduReader.parseNotificationInd(out.toByteArray())
         assertEquals("abc-123", parsed.transactionId)
         assertEquals("http://mmsc.example/msg/abc123", parsed.contentLocation)
+    }
+
+    @Test
+    fun `notification-ind exposes the sender so the placeholder can go to the right thread`() {
+        val out = java.io.ByteArrayOutputStream()
+        out.write(WspCodec.shortInteger(MmsHeaders.FIELD_MESSAGE_TYPE).toInt())
+        out.write(MmsHeaders.TYPE_NOTIFICATION_IND)
+        out.write(WspCodec.shortInteger(MmsHeaders.FIELD_FROM).toInt())
+        val address = WspCodec.encodedStringValue("+491701234567/TYPE=PLMN")
+        out.write(WspCodec.valueLength(address.size + 1))
+        out.write(MmsHeaders.ADDRESS_PRESENT_TOKEN)
+        out.write(address)
+        out.write(WspCodec.shortInteger(MmsHeaders.FIELD_CONTENT_LOCATION).toInt())
+        out.write(WspCodec.textString("http://mmsc.example/msg/1"))
+
+        val parsed = MmsPduReader.parseNotificationInd(out.toByteArray())
+        assertEquals("+491701234567", parsed.from)
+    }
+
+    @Test
+    fun `retrieve-conf keeps cc recipients separately for group threads`() {
+        val out = ByteArrayOutputStream()
+        out.write(WspCodec.shortInteger(MmsHeaders.FIELD_MESSAGE_TYPE).toInt())
+        out.write(MmsHeaders.TYPE_RETRIEVE_CONF)
+        out.write(WspCodec.shortInteger(MmsHeaders.FIELD_TO).toInt())
+        out.write(WspCodec.encodedStringValue("+491701111111/TYPE=PLMN"))
+        out.write(WspCodec.shortInteger(MmsHeaders.FIELD_CC).toInt())
+        out.write(WspCodec.encodedStringValue("+491702222222/TYPE=PLMN"))
+
+        val parsed = MmsPduReader.parseRetrieveConf(out.toByteArray())
+        assertEquals(listOf("+491701111111"), parsed.to)
+        assertEquals(listOf("+491702222222"), parsed.cc)
     }
 
     private fun assertArrayEqualsBytes(expected: ByteArray, actual: ByteArray) {

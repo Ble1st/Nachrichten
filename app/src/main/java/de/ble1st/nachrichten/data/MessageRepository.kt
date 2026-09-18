@@ -1,22 +1,30 @@
 package de.ble1st.nachrichten.data
 
 import android.content.Context
+import androidx.room.withTransaction
+import de.ble1st.nachrichten.data.address.AddressKeys
+import de.ble1st.nachrichten.data.address.AddressNormalizer
 import de.ble1st.nachrichten.data.db.AppDatabase
 import de.ble1st.nachrichten.data.db.AttachmentEntity
 import de.ble1st.nachrichten.data.db.MessageDirection
 import de.ble1st.nachrichten.data.db.MessageEntity
 import de.ble1st.nachrichten.data.db.MessageKind
 import de.ble1st.nachrichten.data.db.MessageStatus
+import de.ble1st.nachrichten.data.db.SmsPartReportEntity
 import de.ble1st.nachrichten.data.db.ThreadEntity
 import de.ble1st.nachrichten.telephony.mmspdu.MmsPart
+import de.ble1st.nachrichten.telephony.mmspdu.MmsRetrieveConf
 import kotlinx.coroutines.flow.Flow
 import java.io.File
+
+data class StoredMessage(val threadId: Long, val messageId: Long, val threadDisplayName: String)
 
 class MessageRepository(
     private val context: Context,
     private val db: AppDatabase,
     private val contactRepository: ContactRepository,
     private val providerSync: TelephonyProviderSync,
+    private val normalizer: AddressNormalizer,
 ) {
     private val attachmentsDir: File
         get() = File(context.filesDir, "attachments").apply { mkdirs() }
@@ -27,7 +35,7 @@ class MessageRepository(
 
     suspend fun getThread(threadId: Long): ThreadEntity? = db.threadDao().getById(threadId)
 
-    suspend fun getOrCreateThreadId(address: String): Long = threadFor(address).id
+    suspend fun getOrCreateThreadId(addresses: List<String>): Long = threadFor(addresses).id
 
     suspend fun attachmentsFor(messageId: Long): List<AttachmentEntity> = db.attachmentDao().forMessage(messageId)
 
@@ -35,13 +43,23 @@ class MessageRepository(
 
     suspend fun markThreadRead(threadId: Long) = db.threadDao().clearUnread(threadId)
 
-    private suspend fun threadFor(address: String): ThreadEntity {
-        val normalized = normalizeAddress(address)
-        db.threadDao().findByParticipants(normalized)?.let { return it }
-        val displayName = contactRepository.displayNameFor(address)
+    suspend fun lastSubscriptionId(threadId: Long): Int? = db.messageDao().lastSubscriptionId(threadId)
+
+    private suspend fun threadFor(addresses: List<String>): ThreadEntity {
+        val keys = normalizer.keys(addresses)
+        require(keys.isNotEmpty()) { "Keine gültige Empfängeradresse" }
+        val participants = AddressKeys.participantsKey(keys)
+        db.threadDao().findByParticipants(participants)?.let { return it }
+        // "+49170…" und "0170…" sollen im selben Thread landen, auch wenn ein Schlüssel ohne
+        // Länderkennung entstanden ist (z.B. ohne eingelegte SIM).
+        db.threadDao().allParticipants()
+            .firstOrNull { AddressKeys.sameParticipantsLoosely(it, participants) }
+            ?.let { match -> db.threadDao().findByParticipants(match)?.let { return it } }
+
+        val displayName = keys.map { contactRepository.displayNameFor(it) }.joinToString(", ")
         val insertedId = db.threadDao().insertIgnore(
             ThreadEntity(
-                participants = normalized,
+                participants = participants,
                 displayName = displayName,
                 lastMessageSnippet = "",
                 lastMessageTimestamp = 0L,
@@ -50,22 +68,23 @@ class MessageRepository(
         // insertedId == -1 bedeutet: der Unique-Index auf "participants" hat den Insert
         // ignoriert, weil ein paralleler Aufruf (z.B. gleichzeitig eingehende SMS/MMS) den
         // Thread zwischen dem findByParticipants() oben und hier bereits angelegt hat.
-        val id = if (insertedId != -1L) insertedId else db.threadDao().findByParticipants(normalized)!!.id
+        val id = if (insertedId != -1L) insertedId else db.threadDao().findByParticipants(participants)!!.id
         return db.threadDao().getById(id)!!
     }
 
-    private suspend fun touchThread(thread: ThreadEntity, snippet: String, timestamp: Long, incrementUnread: Boolean) {
-        db.threadDao().upsert(
+    private suspend fun touchThread(threadId: Long, snippet: String, timestamp: Long, incrementUnread: Boolean) {
+        val thread = db.threadDao().getById(threadId) ?: return
+        db.threadDao().update(
             thread.copy(
                 lastMessageSnippet = snippet,
-                lastMessageTimestamp = timestamp,
+                lastMessageTimestamp = maxOf(timestamp, thread.lastMessageTimestamp),
                 unreadCount = if (incrementUnread) thread.unreadCount + 1 else thread.unreadCount,
             ),
         )
     }
 
-    suspend fun insertIncomingSms(address: String, body: String, timestamp: Long): Pair<Long, Long> {
-        val thread = threadFor(address)
+    suspend fun insertIncomingSms(address: String, body: String, receivedAt: Long, sentAt: Long, subscriptionId: Int): StoredMessage {
+        val thread = threadFor(listOf(address))
         val messageId = db.messageDao().insert(
             MessageEntity(
                 threadId = thread.id,
@@ -74,16 +93,17 @@ class MessageRepository(
                 status = MessageStatus.RECEIVED,
                 address = address,
                 body = body,
-                timestamp = timestamp,
+                timestamp = receivedAt,
+                subscriptionId = subscriptionId,
             ),
         )
-        touchThread(thread, body, timestamp, incrementUnread = true)
-        providerSync.recordIncoming(address, body, timestamp)
-        return thread.id to messageId
+        touchThread(thread.id, body, receivedAt, incrementUnread = true)
+        providerSync.recordIncomingSms(address, body, receivedAt, sentAt, subscriptionId)
+        return StoredMessage(thread.id, messageId, thread.displayName)
     }
 
-    suspend fun insertOutgoingSms(address: String, body: String): Pair<Long, Long> {
-        val thread = threadFor(address)
+    suspend fun insertOutgoingSms(address: String, body: String, subscriptionId: Int): StoredMessage {
+        val thread = threadFor(listOf(address))
         val timestamp = System.currentTimeMillis()
         val messageId = db.messageDao().insert(
             MessageEntity(
@@ -94,104 +114,218 @@ class MessageRepository(
                 address = address,
                 body = body,
                 timestamp = timestamp,
+                subscriptionId = subscriptionId,
             ),
         )
-        touchThread(thread, body, timestamp, incrementUnread = false)
-        return thread.id to messageId
+        touchThread(thread.id, body, timestamp, incrementUnread = false)
+        return StoredMessage(thread.id, messageId, thread.displayName)
     }
 
-    suspend fun updateMessageStatus(messageId: Long, status: MessageStatus) {
-        db.messageDao().getById(messageId)?.let { db.messageDao().update(it.copy(status = status)) }
-        if (status == MessageStatus.SENT || status == MessageStatus.DELIVERED) {
-            db.messageDao().getById(messageId)?.let { providerSync.recordOutgoing(it.address, it.body, it.timestamp) }
+    /** Sendeversuch ist schon vor der Übergabe ans System gescheitert (keine Rückmeldung zu erwarten). */
+    suspend fun failOutgoing(messageId: Long) {
+        if (db.messageDao().transitionStatus(messageId, MessageStatus.SENDING, MessageStatus.FAILED) == 1) {
+            db.smsPartReportDao().deleteFor(messageId)
         }
     }
 
-    suspend fun insertOutgoingMmsPlaceholder(recipients: List<String>, text: String, attachmentCount: Int, transactionId: String): Pair<Long, Long> {
-        val primaryAddress = recipients.first()
-        val thread = threadFor(primaryAddress)
+    suspend fun onSmsPartSent(messageId: Long, partIndex: Int, partCount: Int, success: Boolean) {
+        var finalized: MessageEntity? = null
+        db.withTransaction {
+            val reports = db.smsPartReportDao()
+            reports.upsert(SmsPartReportEntity(messageId, SmsPartReportEntity.TYPE_SENT, partIndex, success))
+            val sent = SmsPartOutcomes.evaluate(partCount, resultsOf(messageId, SmsPartReportEntity.TYPE_SENT))
+            val target = when (sent) {
+                PartsOutcome.PENDING -> return@withTransaction
+                PartsOutcome.FAILED -> MessageStatus.FAILED
+                PartsOutcome.SUCCEEDED -> when (SmsPartOutcomes.evaluate(partCount, resultsOf(messageId, SmsPartReportEntity.TYPE_DELIVERED))) {
+                    PartsOutcome.SUCCEEDED -> MessageStatus.DELIVERED
+                    PartsOutcome.FAILED -> MessageStatus.FAILED
+                    PartsOutcome.PENDING -> MessageStatus.SENT
+                }
+            }
+            if (db.messageDao().transitionStatus(messageId, MessageStatus.SENDING, target) == 1) {
+                if (target != MessageStatus.SENT) reports.deleteFor(messageId)
+                finalized = db.messageDao().getById(messageId)
+            }
+        }
+        finalized?.let {
+            providerSync.recordOutgoingSms(it.address, it.body, it.timestamp, it.subscriptionId, failed = it.status == MessageStatus.FAILED)
+        }
+    }
+
+    /** Solange noch Sendebestätigungen fehlen (Status SENDING), zieht [onSmsPartSent] den
+     * Zustellstatus nach; hier wird nur ein bereits als gesendet markierter Status verfeinert. */
+    suspend fun onSmsPartDeliveryReport(messageId: Long, partIndex: Int, partCount: Int, result: DeliveryReportResult) {
+        if (result == DeliveryReportResult.PENDING) return
+        db.withTransaction {
+            val reports = db.smsPartReportDao()
+            reports.upsert(
+                SmsPartReportEntity(messageId, SmsPartReportEntity.TYPE_DELIVERED, partIndex, result == DeliveryReportResult.DELIVERED),
+            )
+            val target = when (SmsPartOutcomes.evaluate(partCount, resultsOf(messageId, SmsPartReportEntity.TYPE_DELIVERED))) {
+                PartsOutcome.PENDING -> return@withTransaction
+                PartsOutcome.SUCCEEDED -> MessageStatus.DELIVERED
+                PartsOutcome.FAILED -> MessageStatus.FAILED
+            }
+            if (db.messageDao().transitionStatus(messageId, MessageStatus.SENT, target) == 1) {
+                reports.deleteFor(messageId)
+            }
+        }
+    }
+
+    private suspend fun resultsOf(messageId: Long, type: String): Map<Int, Boolean> =
+        db.smsPartReportDao().reports(messageId, type).associate { it.partIndex to it.success }
+
+    suspend fun insertOutgoingMms(
+        recipients: List<String>,
+        text: String,
+        attachments: List<MmsPart>,
+        transactionId: String,
+        subscriptionId: Int,
+    ): StoredMessage {
+        val thread = threadFor(recipients)
         val timestamp = System.currentTimeMillis()
-        val snippet = if (attachmentCount > 0) "$text [$attachmentCount Anhang/Anhänge]" else text
+        val snippet = snippetFor(text, attachments.size)
         val messageId = db.messageDao().insert(
             MessageEntity(
                 threadId = thread.id,
                 kind = MessageKind.MMS,
                 direction = MessageDirection.OUTGOING,
                 status = MessageStatus.SENDING,
-                address = primaryAddress,
+                address = thread.participants,
                 body = text,
                 timestamp = timestamp,
                 mmsReferenceId = transactionId,
+                subscriptionId = subscriptionId,
             ),
         )
-        touchThread(thread, snippet, timestamp, incrementUnread = false)
-        return thread.id to messageId
+        attachments.forEach { part -> saveAttachment(messageId, part) }
+        touchThread(thread.id, snippet, timestamp, incrementUnread = false)
+        return StoredMessage(thread.id, messageId, thread.displayName)
     }
 
-    /** Bis die heruntergeladene m-retrieve-conf den echten Absender liefert, hängt die Nachricht
-     * an einem eigenen, garantiert eindeutigen Platzhalter-Thread (Schlüssel = Content-Location,
-     * NICHT über [normalizeAddress] normalisiert) statt an einem gemeinsamen "Unbekannt"-Thread –
-     * sonst würden mehrere gleichzeitig eingehende MMS sich einen Platzhalter teilen. */
-    suspend fun insertIncomingMmsPlaceholder(contentLocation: String): Long {
-        val pendingKey = "pending:$contentLocation"
-        val pendingThreadId = db.threadDao().findByParticipants(pendingKey)?.id
-            ?: db.threadDao().upsert(
-                ThreadEntity(
-                    participants = pendingKey,
-                    displayName = "",
-                    lastMessageSnippet = "",
-                    lastMessageTimestamp = 0L,
-                ),
-            )
-        return db.messageDao().insert(
+    suspend fun finalizeOutgoingMms(messageId: Long, success: Boolean) {
+        val target = if (success) MessageStatus.SENT else MessageStatus.FAILED
+        if (db.messageDao().transitionStatus(messageId, MessageStatus.SENDING, target) != 1) return
+        val message = db.messageDao().getById(messageId) ?: return
+        providerSync.recordOutgoingMms(
+            recipients = AddressKeys.splitParticipants(message.address),
+            parts = providerParts(message),
+            timestamp = message.timestamp,
+            subscriptionId = message.subscriptionId,
+            failed = !success,
+        )
+    }
+
+    /**
+     * Legt den Platzhalter für eine gemeldete, noch nicht geladene MMS an. Mit bekanntem Absender
+     * landet er direkt in dessen Unterhaltung; ohne Absender in einem eigenen, eindeutigen
+     * Platzhalter-Thread (Schlüssel = Content-Location), damit sich gleichzeitig eingehende MMS
+     * keinen Thread teilen. Liefert null, wenn dieselbe MMS schon bekannt ist (wiederholter Push).
+     */
+    suspend fun insertIncomingMmsPlaceholder(contentLocation: String, from: String?, subscriptionId: Int): Long? {
+        if (db.messageDao().findByMmsReference(contentLocation) != null) return null
+        val timestamp = System.currentTimeMillis()
+        val threadId = if (from != null && normalizer.key(from).isNotEmpty()) {
+            threadFor(listOf(from)).id
+        } else {
+            val pendingKey = AddressKeys.PENDING_PREFIX + contentLocation
+            db.threadDao().findByParticipants(pendingKey)?.id
+                ?: db.threadDao().upsert(
+                    ThreadEntity(participants = pendingKey, displayName = "", lastMessageSnippet = "", lastMessageTimestamp = 0L),
+                )
+        }
+        val messageId = db.messageDao().insert(
             MessageEntity(
-                threadId = pendingThreadId,
+                threadId = threadId,
                 kind = MessageKind.MMS,
                 direction = MessageDirection.INCOMING,
                 status = MessageStatus.DOWNLOADING,
-                address = "",
+                address = from.orEmpty(),
                 body = "",
-                timestamp = System.currentTimeMillis(),
+                timestamp = timestamp,
                 mmsReferenceId = contentLocation,
+                subscriptionId = subscriptionId,
             ),
         )
+        touchThread(threadId, SNIPPET_MMS, timestamp, incrementUnread = false)
+        return messageId
+    }
+
+    suspend fun markDownloadFailed(messageId: Long) {
+        if (db.messageDao().transitionStatus(messageId, MessageStatus.DOWNLOADING, MessageStatus.FAILED) != 1) return
+        val message = db.messageDao().getById(messageId) ?: return
+        touchThread(message.threadId, SNIPPET_MMS_FAILED, message.timestamp, incrementUnread = false)
+    }
+
+    /** Setzt eine fehlgeschlagene eingehende MMS zurück auf "wird geladen" und liefert sie zum
+     * erneuten Download; null, wenn sie nicht (mehr) wiederholbar ist. */
+    suspend fun prepareDownloadRetry(messageId: Long): MessageEntity? {
+        val message = db.messageDao().getById(messageId) ?: return null
+        if (message.kind != MessageKind.MMS || message.direction != MessageDirection.INCOMING || message.mmsReferenceId == null) return null
+        if (db.messageDao().transitionStatus(messageId, MessageStatus.FAILED, MessageStatus.DOWNLOADING) != 1) return null
+        touchThread(message.threadId, SNIPPET_MMS, message.timestamp, incrementUnread = false)
+        return message.copy(status = MessageStatus.DOWNLOADING)
     }
 
     suspend fun completeIncomingMms(
         placeholderMessageId: Long,
-        from: String?,
-        text: String,
-        parts: List<MmsPart>,
-    ): Pair<Long, Long> {
-        val address = from ?: "Unbekannt"
-        val thread = threadFor(address)
-        val timestamp = System.currentTimeMillis()
-
-        val message = db.messageDao().getById(placeholderMessageId)
-        val pendingThreadId = message?.threadId
-        val updated = message?.copy(
-            threadId = thread.id,
-            address = address,
-            body = text,
-            status = MessageStatus.RECEIVED,
-            timestamp = timestamp,
+        retrieveConf: MmsRetrieveConf,
+        ownAddresses: List<String>,
+    ): StoredMessage? {
+        val placeholder = db.messageDao().getById(placeholderMessageId) ?: return null
+        val sender = retrieveConf.from?.takeIf { normalizer.key(it).isNotEmpty() } ?: placeholder.address.ifBlank { UNKNOWN_SENDER }
+        val participants = AddressKeys.incomingParticipants(
+            fromKey = normalizer.key(sender),
+            recipientKeys = (retrieveConf.to + retrieveConf.cc).map { normalizer.key(it) },
+            ownKeys = ownAddresses.map { normalizer.key(it) },
         )
-        if (updated != null) {
-            db.messageDao().update(updated)
+        val thread = threadFor(participants)
+        val text = retrieveConf.text
+        val attachments = retrieveConf.attachments
+
+        db.messageDao().update(
+            placeholder.copy(
+                threadId = thread.id,
+                address = sender,
+                body = text,
+                status = MessageStatus.RECEIVED,
+            ),
+        )
+        attachments.forEach { part -> saveAttachment(placeholderMessageId, part) }
+        touchThread(thread.id, snippetFor(text, attachments.size), placeholder.timestamp, incrementUnread = true)
+
+        if (placeholder.threadId != thread.id && db.messageDao().countForThread(placeholder.threadId) == 0) {
+            db.threadDao().getById(placeholder.threadId)?.let { db.threadDao().delete(it) }
         }
 
-        val nonTextParts = parts.filterNot { it.contentType.startsWith("text/") }
-        nonTextParts.forEach { part -> saveAttachment(placeholderMessageId, part) }
-
-        val snippet = if (nonTextParts.isNotEmpty()) "$text [${nonTextParts.size} Anhang/Anhänge]" else text
-        touchThread(thread, snippet, timestamp, incrementUnread = true)
-
-        if (pendingThreadId != null && pendingThreadId != thread.id && db.messageDao().countForThread(pendingThreadId) == 0) {
-            db.threadDao().getById(pendingThreadId)?.let { db.threadDao().delete(it) }
+        val stored = db.messageDao().getById(placeholderMessageId)
+        if (stored != null) {
+            providerSync.recordIncomingMms(
+                from = sender,
+                to = retrieveConf.to,
+                cc = retrieveConf.cc,
+                threadAddresses = AddressKeys.splitParticipants(thread.participants).toSet(),
+                subject = retrieveConf.subject,
+                parts = providerParts(stored),
+                receivedAt = stored.timestamp,
+                sentAtSeconds = retrieveConf.date,
+                subscriptionId = stored.subscriptionId,
+            )
         }
-
-        return thread.id to placeholderMessageId
+        return StoredMessage(thread.id, placeholderMessageId, thread.displayName)
     }
+
+    private suspend fun providerParts(message: MessageEntity): List<ProviderMmsPart> {
+        val textPart = message.body.takeIf { it.isNotEmpty() }?.let { ProviderMmsPart("text/plain", "text_0.txt", text = it) }
+        val files = db.attachmentDao().forMessage(message.id).map { attachment ->
+            ProviderMmsPart(attachment.contentType, attachment.fileName, file = attachmentFile(attachment))
+        }
+        return listOfNotNull(textPart) + files
+    }
+
+    private fun snippetFor(text: String, attachmentCount: Int): String =
+        if (attachmentCount > 0) "$text [$attachmentCount Anhang/Anhänge]".trim() else text
 
     private suspend fun saveAttachment(messageId: Long, part: MmsPart) {
         val dir = attachmentsDir
@@ -219,9 +353,11 @@ class MessageRepository(
         )
     }
 
-    suspend fun saveOutgoingAttachment(messageId: Long, part: MmsPart) = saveAttachment(messageId, part)
-
-    private fun normalizeAddress(address: String): String = address.filter { it.isDigit() || it == '+' }
+    private companion object {
+        const val UNKNOWN_SENDER = "Unbekannt"
+        const val SNIPPET_MMS = "MMS"
+        const val SNIPPET_MMS_FAILED = "MMS konnte nicht geladen werden"
+    }
 }
 
 /** Reduziert einen (potenziell böswilligen) Anhang-Dateinamen auf einen sicheren Basisnamen:

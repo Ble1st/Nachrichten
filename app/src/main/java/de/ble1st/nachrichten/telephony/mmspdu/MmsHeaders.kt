@@ -3,6 +3,8 @@ package de.ble1st.nachrichten.telephony.mmspdu
 /** Well-known Header-Feldnamen und PDU-Typen aus OMA-MMS-ENC-v1.3, Abschnitt 7.3/7.4 –
  * das ist die kleine, stabile Zahlentabelle, die praktisch jede MMS-Implementierung teilt. */
 object MmsHeaders {
+    const val FIELD_BCC = 0x01
+    const val FIELD_CC = 0x02
     const val FIELD_CONTENT_LOCATION = 0x03
     const val FIELD_CONTENT_TYPE = 0x04
     const val FIELD_DATE = 0x05

@@ -15,17 +15,29 @@ class HeadlessSmsSendService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val recipient = intent?.data?.schemeSpecificPart
+        val recipients = intent?.data?.schemeSpecificPart
+            ?.split(',', ';')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            .orEmpty()
         val text = intent?.getStringExtra(Intent.EXTRA_TEXT)
-        if (recipient != null && !text.isNullOrBlank()) {
-            val app = applicationContext as NachrichtenApp
-            CoroutineScope(Dispatchers.IO).launch {
-                val (_, messageId) = app.messageRepository.insertOutgoingSms(recipient, text)
-                SmsSender(app).send(messageId, recipient, text)
+        if (intent == null || recipients.isEmpty() || text.isNullOrBlank()) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val subscriptionId = subscriptionIdFrom(intent)
+        val app = applicationContext as NachrichtenApp
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                recipients.forEach { recipient ->
+                    val stored = app.messageRepository.insertOutgoingSms(recipient, text, subscriptionId)
+                    if (!SmsSender(app).send(stored.messageId, recipient, text, subscriptionId)) {
+                        app.messageRepository.failOutgoing(stored.messageId)
+                    }
+                }
+            } finally {
                 stopSelf(startId)
             }
-        } else {
-            stopSelf(startId)
         }
         return START_NOT_STICKY
     }

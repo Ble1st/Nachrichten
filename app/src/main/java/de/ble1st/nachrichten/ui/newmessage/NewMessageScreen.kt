@@ -43,9 +43,8 @@ fun NewMessageScreen(onBack: () -> Unit, onThreadReady: (Long) -> Unit) {
     var address by remember { mutableStateOf("") }
 
     val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickContact()) { uri ->
-        if (uri != null) {
-            address = readPhoneNumber(context, uri) ?: address
-        }
+        val picked = uri?.let { readPhoneNumber(context, it) } ?: return@rememberLauncherForActivityResult
+        address = if (address.isBlank()) picked else address.trimEnd().trimEnd(',', ';') + ", " + picked
     }
 
     Scaffold(
@@ -81,7 +80,9 @@ fun NewMessageScreen(onBack: () -> Unit, onThreadReady: (Long) -> Unit) {
                 enabled = address.isNotBlank(),
                 onClick = {
                     scope.launch {
-                        val threadId = app.messageRepository.getOrCreateThreadId(address)
+                        val recipients = address.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
+                        val threadId = runCatching { app.messageRepository.getOrCreateThreadId(recipients) }.getOrNull()
+                            ?: return@launch
                         onThreadReady(threadId)
                     }
                 },

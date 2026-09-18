@@ -2,6 +2,7 @@ package de.ble1st.nachrichten.ui.settings
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +35,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import de.ble1st.nachrichten.NachrichtenApp
 import de.ble1st.nachrichten.R
 import de.ble1st.nachrichten.role.DefaultSmsRoleManager
+import de.ble1st.nachrichten.telephony.SystemBlockList
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -52,6 +54,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     }
 
     val showContent by app.preferences.showNotificationContent.collectAsState(initial = false)
+    val manageBlockedIntent = remember { SystemBlockList(context).manageIntent() }
 
     Scaffold(
         topBar = {
@@ -95,6 +98,16 @@ fun SettingsScreen(onBack: () -> Unit) {
                     )
                 },
             )
+
+            if (manageBlockedIntent != null) {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.settings_blocked_numbers)) },
+                    supportingContent = { Text(stringResource(R.string.settings_blocked_numbers_body), style = MaterialTheme.typography.bodySmall) },
+                    modifier = Modifier.clickable {
+                        runCatching { context.startActivity(manageBlockedIntent) }
+                    },
+                )
+            }
         }
     }
 }

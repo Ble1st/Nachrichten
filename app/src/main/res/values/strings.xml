@@ -23,9 +23,18 @@
     <string name="conversation_status_delivered">Zugestellt</string>
     <string name="conversation_status_failed">Fehlgeschlagen</string>
     <string name="conversation_status_downloading">MMS wird geladen …</string>
+    <string name="conversation_retry_download">Erneut laden</string>
+    <string name="conversation_more">Weitere Optionen</string>
+    <string name="conversation_block">Blockieren</string>
+    <string name="conversation_unblock">Blockierung aufheben</string>
+    <string name="conversation_reply_not_possible">An diesen Absender kann nicht geantwortet werden</string>
+    <string name="conversation_sim_default">Standard-SIM</string>
+    <string name="error_send_failed">Nachricht konnte nicht gesendet werden</string>
+    <string name="error_attachment_too_large">„%1$s“ ist zu groß für eine MMS</string>
+    <string name="error_attachment_unreadable">„%1$s“ konnte nicht gelesen werden</string>
 
     <string name="new_message_title">Neue Nachricht</string>
-    <string name="new_message_to_hint">An</string>
+    <string name="new_message_to_hint">An (mehrere mit Komma trennen)</string>
     <string name="new_message_pick_contact">Kontakt auswählen</string>
 
     <string name="settings_title">Einstellungen</string>
@@ -33,6 +42,8 @@
     <string name="settings_default_app_active">Aktiv</string>
     <string name="settings_default_app_inactive">Nicht aktiv – antippen zum Ändern</string>
     <string name="settings_notification_preview_title">Nachrichtentext in Benachrichtigung anzeigen</string>
+    <string name="settings_blocked_numbers">Gesperrte Nummern</string>
+    <string name="settings_blocked_numbers_body">Systemweite Sperrliste öffnen – gilt für SMS und Anrufe</string>
     <string name="settings_notification_preview_body">Standardmäßig aus: Benachrichtigungen zeigen nur den Absender, nicht den Inhalt.</string>
 
     <string name="notification_channel_messages">Nachrichten</string>

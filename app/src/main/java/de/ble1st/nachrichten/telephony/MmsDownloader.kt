@@ -5,33 +5,35 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.telephony.SmsManager
 import android.util.Log
 import de.ble1st.nachrichten.NachrichtenApp
-import de.ble1st.nachrichten.data.db.MessageStatus
 import de.ble1st.nachrichten.telephony.mmspdu.MmsPduReader
 import java.io.File
 
 private const val TAG = "MmsDownloader"
 
 class MmsDownloader(private val context: Context) {
-    fun download(messageId: Long, contentLocation: String) {
+    /** false, wenn das System den Download nicht angenommen hat (keine Rückmeldung zu erwarten). */
+    fun download(messageId: Long, contentLocation: String, subscriptionId: Int): Boolean {
         val file = File(MmsFileProvider.pduCacheDir(context), "recv_$messageId.dat")
-        val uri = MmsFileProvider.uriFor(context, file)
-
-        val intent = Intent(context, MmsDownloadResultReceiver::class.java).apply {
-            putExtra(MmsDownloadResultReceiver.EXTRA_MESSAGE_ID, messageId)
-            putExtra(MmsDownloadResultReceiver.EXTRA_FILE_PATH, file.absolutePath)
+        return try {
+            val uri = MmsFileProvider.uriFor(context, file)
+            val intent = Intent(context, MmsDownloadResultReceiver::class.java).apply {
+                putExtra(MmsDownloadResultReceiver.EXTRA_MESSAGE_ID, messageId)
+                putExtra(MmsDownloadResultReceiver.EXTRA_FILE_PATH, file.absolutePath)
+            }
+            val downloadedIntent = PendingIntent.getBroadcast(
+                context,
+                messageId.toInt(),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            smsManagerFor(context, subscriptionId).downloadMultimediaMessage(context, contentLocation, uri, null, downloadedIntent)
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "MMS-Download konnte nicht gestartet werden (messageId=$messageId)", e)
+            false
         }
-        val downloadedIntent = PendingIntent.getBroadcast(
-            context,
-            messageId.toInt(),
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val smsManager = context.getSystemService(SmsManager::class.java)
-        smsManager.downloadMultimediaMessage(context, contentLocation, uri, null, downloadedIntent)
     }
 }
 
@@ -44,7 +46,7 @@ class MmsDownloadResultReceiver : BroadcastReceiver() {
 
         val app = context.applicationContext as NachrichtenApp
         if (resultCode != Activity.RESULT_OK || !file.exists()) {
-            goAsyncIO { app.messageRepository.updateMessageStatus(messageId, MessageStatus.FAILED) }
+            goAsyncIO { app.messageRepository.markDownloadFailed(messageId) }
             file.delete()
             return
         }
@@ -56,19 +58,17 @@ class MmsDownloadResultReceiver : BroadcastReceiver() {
             val retrieveConf = runCatching { MmsPduReader.parseRetrieveConf(file.readBytes()) }
                 .getOrElse { error ->
                     Log.w(TAG, "Konnte heruntergeladene MMS-PDU nicht parsen (messageId=$messageId)", error)
-                    app.messageRepository.updateMessageStatus(messageId, MessageStatus.FAILED)
+                    app.messageRepository.markDownloadFailed(messageId)
                     file.delete()
                     return@goAsyncIO
                 }
-            val (threadId, _) = app.messageRepository.completeIncomingMms(
+            val stored = app.messageRepository.completeIncomingMms(
                 placeholderMessageId = messageId,
-                from = retrieveConf.from,
-                text = retrieveConf.text,
-                parts = retrieveConf.parts,
+                retrieveConf = retrieveConf,
+                ownAddresses = OwnNumbers(app).addresses(),
             )
-            val displayName = retrieveConf.from?.let { app.contactRepository.displayNameFor(it) }
-            app.notifier.notifyNewMessage(threadId, displayName ?: "MMS", retrieveConf.text)
             file.delete()
+            stored?.let { app.notifier.notifyNewMessage(it.threadId, it.threadDisplayName, retrieveConf.text) }
         }
     }
 

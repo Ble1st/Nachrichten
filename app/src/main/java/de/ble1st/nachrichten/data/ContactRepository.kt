@@ -2,6 +2,8 @@ package de.ble1st.nachrichten.data
 
 import android.content.Context
 import android.provider.ContactsContract
+import de.ble1st.nachrichten.data.address.AddressKeys
+import de.ble1st.nachrichten.data.address.AddressNormalizer
 import de.ble1st.nachrichten.data.db.AppDatabase
 import de.ble1st.nachrichten.data.db.ContactCacheEntity
 import kotlinx.coroutines.Dispatchers
@@ -12,12 +14,18 @@ import kotlinx.coroutines.withContext
 class ContactRepository(
     private val context: Context,
     private val db: AppDatabase,
+    private val normalizer: AddressNormalizer,
 ) {
     suspend fun displayNameFor(address: String): String {
-        val normalized = normalize(address)
+        val normalized = normalizer.key(address).ifEmpty { address }
         db.contactCacheDao().find(normalized)?.let { return it.displayName }
 
-        val resolved = withContext(Dispatchers.IO) { lookupContactName(address) } ?: address
+        // Alphanumerische Absender ("DHL") stehen in keinem Adressbuch – der Name ist die Adresse.
+        val resolved = if (AddressKeys.isPhoneKey(normalized)) {
+            withContext(Dispatchers.IO) { lookupContactName(address) } ?: address
+        } else {
+            address
+        }
         db.contactCacheDao().upsert(ContactCacheEntity(normalized, resolved))
         return resolved
     }
@@ -40,6 +48,4 @@ class ContactRepository(
         }
         return null
     }
-
-    private fun normalize(address: String): String = address.filter { it.isDigit() || it == '+' }
 }

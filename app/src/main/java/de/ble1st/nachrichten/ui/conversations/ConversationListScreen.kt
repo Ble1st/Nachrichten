@@ -43,7 +43,6 @@ fun ConversationListScreen(
     viewModel: ConversationListViewModel = viewModel(),
 ) {
     val threads by viewModel.threads.collectAsState()
-    val visibleThreads = threads.filterNot { it.participants.startsWith("pending:") }
 
     Scaffold(
         topBar = {
@@ -63,7 +62,7 @@ fun ConversationListScreen(
             }
         },
     ) { padding ->
-        if (visibleThreads.isEmpty()) {
+        if (threads.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentAlignment = Alignment.Center,
@@ -72,7 +71,7 @@ fun ConversationListScreen(
             }
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
-                items(visibleThreads, key = { it.id }) { thread ->
+                items(threads, key = { it.id }) { thread ->
                     ThreadRow(thread, onClick = { onOpenThread(thread.id) })
                 }
             }

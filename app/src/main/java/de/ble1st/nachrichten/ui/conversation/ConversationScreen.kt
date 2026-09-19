@@ -33,14 +33,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.PlatformImeOptions
-import android.view.inputmethod.EditorInfo
 import androidx.compose.material3.Text
-
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.PlatformImeOptions
-import android.view.inputmethod.EditorInfo
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -183,9 +176,7 @@ fun ConversationScreen(threadId: Long, onBack: () -> Unit) {
                             val type = if (isGsm) "GSM" else "Unicode"
                             Text("$remaining / $limit ($type) - Msg: $msgCount")
                         },
-                        keyboardOptions = KeyboardOptions(
-                            platformImeOptions = PlatformImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)
-                        ),
+
 
                     )
                     IconButton(enabled = canReply, onClick = {

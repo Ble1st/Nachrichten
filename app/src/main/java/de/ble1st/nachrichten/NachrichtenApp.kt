@@ -9,7 +9,6 @@ import de.ble1st.nachrichten.data.address.PhoneNumberE164Formatter
 import de.ble1st.nachrichten.data.db.AppDatabase
 import de.ble1st.nachrichten.notification.MessageNotifier
 import de.ble1st.nachrichten.settings.NachrichtenPreferences
-import net.sqlcipher.database.SQLiteDatabase
 
 class NachrichtenApp : Application() {
     val addressNormalizer by lazy { AddressNormalizer(PhoneNumberE164Formatter(this)::format) }
@@ -22,6 +21,7 @@ class NachrichtenApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        SQLiteDatabase.loadLibs(this)
+        // Native SQLCipher-Bibliothek aus sqlcipher-android (ersetzt SQLiteDatabase.loadLibs der alten Lib).
+        System.loadLibrary("sqlcipher")
     }
 }

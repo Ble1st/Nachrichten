@@ -14,6 +14,16 @@
     <string name="conversation_list_empty">Noch keine Unterhaltungen</string>
     <string name="conversation_list_new">Neue Nachricht</string>
     <string name="conversation_list_unknown_sender">Unbekannt</string>
+    <string name="conversation_delete">Löschen</string>
+    <string name="conversation_delete_confirm_title">Unterhaltung löschen?</string>
+    <string name="conversation_delete_confirm_body">Alle Nachrichten mit „%1$s“ werden auf diesem Gerät gelöscht.</string>
+    <string name="conversation_none_selected">Unterhaltung links auswählen oder eine neue Nachricht beginnen</string>
+    <plurals name="conversation_unread">
+        <item quantity="one">%d ungelesene Nachricht</item>
+        <item quantity="other">%d ungelesene Nachrichten</item>
+    </plurals>
+    <string name="dialog_cancel">Abbrechen</string>
+    <string name="navigate_back">Zurück</string>
 
     <string name="conversation_input_hint">Nachricht</string>
     <string name="conversation_send">Senden</string>
@@ -29,6 +39,14 @@
     <string name="conversation_unblock">Blockierung aufheben</string>
     <string name="conversation_reply_not_possible">An diesen Absender kann nicht geantwortet werden</string>
     <string name="conversation_sim_default">Standard-SIM</string>
+    <plurals name="conversation_attachments_selected">
+        <item quantity="one">%d Anhang ausgewählt</item>
+        <item quantity="other">%d Anhänge ausgewählt</item>
+    </plurals>
+    <string name="conversation_remove_attachments">Anhänge entfernen</string>
+    <!-- %1$d verbleibende Zeichen, %2$d Zeichen je SMS, %3$s Kodierung (GSM/Unicode), %4$d Anzahl SMS -->
+    <string name="conversation_char_counter">%1$d / %2$d (%3$s) · %4$d SMS</string>
+    <string name="conversation_char_counter_a11y">Noch %1$d Zeichen, %2$d SMS</string>
     <string name="error_send_failed">Nachricht konnte nicht gesendet werden</string>
     <string name="error_attachment_too_large">„%1$s“ ist zu groß für eine MMS</string>
     <string name="error_attachment_unreadable">„%1$s“ konnte nicht gelesen werden</string>
@@ -36,6 +54,7 @@
     <string name="new_message_title">Neue Nachricht</string>
     <string name="new_message_to_hint">An (mehrere mit Komma trennen)</string>
     <string name="new_message_pick_contact">Kontakt auswählen</string>
+    <string name="new_message_draft_preview">Text: %1$s</string>
 
     <string name="settings_title">Einstellungen</string>
     <string name="settings_default_app">Standard-SMS-App</string>
@@ -49,6 +68,12 @@
     <string name="notification_channel_messages">Nachrichten</string>
     <string name="notification_new_message_generic">Neue Nachricht</string>
     <string name="notification_new_message_from">Neue Nachricht von %1$s</string>
+    <string name="notification_me">Ich</string>
+    <string name="notification_reply">Antworten</string>
+    <string name="notification_reply_label">Antwort eingeben</string>
+    <string name="notification_reply_sent">Antwort gesendet</string>
+    <string name="notification_reply_failed">Antwort konnte nicht gesendet werden</string>
+    <string name="notification_mark_read">Als gelesen markieren</string>
 
     <string name="permission_denied_sms">Ohne SMS-Berechtigungen kann die App keine Nachrichten senden oder empfangen.</string>
 </resources>

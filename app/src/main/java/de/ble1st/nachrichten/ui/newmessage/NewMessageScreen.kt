@@ -23,7 +23,12 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -36,12 +41,12 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NewMessageScreen(onBack: () -> Unit, onThreadReady: (Long) -> Unit) {
+fun NewMessageScreen(onBack: () -> Unit, onThreadReady: (Long) -> Unit, initialBody: String = "") {
     val context = LocalContext.current
     val app = context.applicationContext as NachrichtenApp
     val scope = rememberCoroutineScope()
 
-    var address by remember { mutableStateOf("") }
+    var address by rememberSaveable { mutableStateOf("") }
 
     val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickContact()) { uri ->
         val picked = uri?.let { readPhoneNumber(context, it) } ?: return@rememberLauncherForActivityResult
@@ -54,7 +59,7 @@ fun NewMessageScreen(onBack: () -> Unit, onThreadReady: (Long) -> Unit) {
                 title = { Text(stringResource(R.string.new_message_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.navigate_back))
                     }
                 },
             )
@@ -70,13 +75,24 @@ fun NewMessageScreen(onBack: () -> Unit, onThreadReady: (Long) -> Unit) {
                     onValueChange = { address = it },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.new_message_to_hint)) },
-
-
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
                     trailingIcon = {
                         IconButton(onClick = { contactPicker.launch(null) }) {
                             Icon(Icons.Filled.Contacts, contentDescription = stringResource(R.string.new_message_pick_contact))
                         }
                     },
+                )
+            }
+            if (initialBody.isNotEmpty()) {
+                // Vorschau des aus einer anderen App übernommenen Texts; er landet nach „Weiter“ im
+                // Eingabefeld der Konversation und wird erst dort bewusst abgeschickt.
+                Text(
+                    stringResource(R.string.new_message_draft_preview, initialBody),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Button(

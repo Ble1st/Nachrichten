@@ -44,6 +44,11 @@ android {
         versionName = "0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Recents-/Screenshot-Schutz (FLAG_SECURE, siehe MainActivity). Im Debug-Build bewusst aus,
+        // damit Screenshots für UI-Checks möglich bleiben – im Release immer an, damit er nicht
+        // wieder „vorübergehend auskommentiert“ und dann vergessen wird.
+        buildConfigField("boolean", "SECURE_WINDOW", "true")
     }
 
     if (hasReleaseSigningSecrets) {
@@ -64,11 +69,12 @@ android {
                 enable = true
             }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = if (hasReleaseSigningSecrets) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            // Kein stiller Rückfall auf den Debug-Key mehr: ohne Secrets bricht checkReleaseSigning
+            // (unten) den Release-Build ab, statt ein mit dem Debug-Schlüssel signiertes APK zu bauen.
+            signingConfig = if (hasReleaseSigningSecrets) signingConfigs.getByName("release") else null
+        }
+        debug {
+            buildConfigField("boolean", "SECURE_WINDOW", "false")
         }
     }
     compileOptions {
@@ -77,6 +83,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         resources {
@@ -84,6 +91,22 @@ android {
         }
     }
 }
+
+// Bricht jeden Release-Build ab, solange die Signing-Secrets fehlen. Früher wurde dann still mit
+// dem Debug-Keystore signiert – so ein APK ist entweder nicht als Update installierbar oder macht den
+// Debug-Schlüssel versehentlich zur dauerhaften App-Identität.
+val checkReleaseSigning by tasks.registering {
+    val secretsPresent = hasReleaseSigningSecrets
+    doLast {
+        if (!secretsPresent) {
+            throw GradleException(
+                "Release-Signing fehlt: NACHRICHTEN_KEYSTORE_PATH/_PASSWORD, NACHRICHTEN_KEY_ALIAS/_PASSWORD " +
+                    "als Umgebungsvariablen oder in app/keystore.properties setzen."
+            )
+        }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseSigning) }
 
 dependencies {
     implementation(libs.androidx.core.ktx)

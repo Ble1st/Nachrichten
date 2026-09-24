@@ -38,14 +38,19 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
@@ -58,17 +63,30 @@ import de.ble1st.nachrichten.data.db.MessageStatus
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ConversationScreen(threadId: Long, onBack: () -> Unit) {
+fun ConversationScreen(
+    threadId: Long,
+    onBack: () -> Unit,
+    showBackButton: Boolean = true,
+    initialDraft: String? = null,
+    onDraftConsumed: () -> Unit = {},
+) {
     val application = androidx.compose.ui.platform.LocalContext.current.applicationContext as android.app.Application
-    val viewModel: ConversationViewModel = viewModel(factory = ConversationViewModel.Factory(application, threadId))
+    // Eigener Schlüssel je Thread: in der Zweispalten-Ansicht teilen sich alle Konversationen denselben
+    // ViewModelStore (den des Listen-Ziels) – ohne Schlüssel bekäme Thread B das ViewModel von Thread A.
+    val viewModel: ConversationViewModel = viewModel(
+        key = "conversation-$threadId",
+        factory = ConversationViewModel.Factory(application, threadId),
+    )
 
-    val messages by viewModel.messages.collectAsState()
-    val thread by viewModel.thread.collectAsState()
-    val simOptions by viewModel.simOptions.collectAsState()
-    val selectedSubscriptionId by viewModel.selectedSubscriptionId.collectAsState()
-    val sendError by viewModel.sendError.collectAsState()
-    val blockState by viewModel.blockState.collectAsState()
-    var input by remember { mutableStateOf("") }
+    val messages by viewModel.messages.collectAsStateWithLifecycle()
+    val thread by viewModel.thread.collectAsStateWithLifecycle()
+    val simOptions by viewModel.simOptions.collectAsStateWithLifecycle()
+    val selectedSubscriptionId by viewModel.selectedSubscriptionId.collectAsStateWithLifecycle()
+    val sendError by viewModel.sendError.collectAsStateWithLifecycle()
+    val blockState by viewModel.blockState.collectAsStateWithLifecycle()
+    // rememberSaveable + threadId als Schlüssel: der Entwurf übersteht Drehen, springt aber beim
+    // Wechsel der Konversation in der Zweispalten-Ansicht nicht mit.
+    var input by rememberSaveable(threadId) { mutableStateOf("") }
     var pendingAttachments by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var menuOpen by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -81,6 +99,15 @@ fun ConversationScreen(threadId: Long, onBack: () -> Unit) {
         viewModel.refreshSims()
     }
 
+    // Vorbefüllung aus „SMS senden“ einer anderen App bzw. aus Teilen – auch wenn die Konversation
+    // schon offen ist. Gesendet wird nie automatisch.
+    LaunchedEffect(initialDraft) {
+        if (!initialDraft.isNullOrEmpty()) {
+            input = initialDraft
+            onDraftConsumed()
+        }
+    }
+
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
     }
@@ -90,8 +117,10 @@ fun ConversationScreen(threadId: Long, onBack: () -> Unit) {
             TopAppBar(
                 title = { Text(thread?.displayName.orEmpty()) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                    if (showBackButton) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.navigate_back))
+                        }
                     }
                 },
                 actions = {
@@ -125,11 +154,19 @@ fun ConversationScreen(threadId: Long, onBack: () -> Unit) {
                     )
                 }
                 if (pendingAttachments.isNotEmpty()) {
-                    Text(
-                        "${pendingAttachments.size} Anhang/Anhänge ausgewählt",
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
+                    Row(
+                        modifier = Modifier.padding(start = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            pluralStringResource(R.plurals.conversation_attachments_selected, pendingAttachments.size, pendingAttachments.size),
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        IconButton(onClick = { pendingAttachments = emptyList() }) {
+                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.conversation_remove_attachments))
+                        }
+                    }
                 }
                 if (canReply && (simOptions.size > 1 || viewModel.simPermissionNeeded)) {
                     val label = simOptions.firstOrNull { it.subscriptionId == selectedSubscriptionId }?.label
@@ -174,10 +211,12 @@ fun ConversationScreen(threadId: Long, onBack: () -> Unit) {
                             val msgCount = (input.length / limit) + 1
                             val remaining = limit - (input.length % limit)
                             val type = if (isGsm) "GSM" else "Unicode"
-                            Text("$remaining / $limit ($type) - Msg: $msgCount")
+                            val a11y = stringResource(R.string.conversation_char_counter_a11y, remaining, msgCount)
+                            Text(
+                                stringResource(R.string.conversation_char_counter, remaining, limit, type, msgCount),
+                                modifier = Modifier.semantics { contentDescription = a11y },
+                            )
                         },
-
-
                     )
                     IconButton(enabled = canReply, onClick = {
                         if (pendingAttachments.isEmpty()) {
@@ -275,4 +314,29 @@ private fun statusLabel(status: MessageStatus): String = when (status) {
     MessageStatus.FAILED -> stringResource(R.string.conversation_status_failed)
     MessageStatus.DOWNLOADING -> stringResource(R.string.conversation_status_downloading)
     MessageStatus.RECEIVED -> ""
+}
+
+@androidx.compose.ui.tooling.preview.Preview(showBackground = true)
+@androidx.compose.ui.tooling.preview.Preview(showBackground = true, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES, fontScale = 1.5f)
+@Composable
+private fun MessageBubblePreview() {
+    de.ble1st.nachrichten.ui.theme.NachrichtenTheme(dynamicColor = false) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(16.dp)) {
+            MessageBubble(
+                MessageEntity(threadId = 1, kind = MessageKind.SMS, direction = MessageDirection.INCOMING, status = MessageStatus.RECEIVED, address = "+491701234", body = "Kommst du heute Abend?", timestamp = 0),
+                attachmentsProvider = { emptyList() },
+                onRetryDownload = {},
+            )
+            MessageBubble(
+                MessageEntity(threadId = 1, kind = MessageKind.SMS, direction = MessageDirection.OUTGOING, status = MessageStatus.DELIVERED, address = "+491701234", body = "Ja, gegen acht.", timestamp = 0),
+                attachmentsProvider = { emptyList() },
+                onRetryDownload = {},
+            )
+            MessageBubble(
+                MessageEntity(threadId = 1, kind = MessageKind.MMS, direction = MessageDirection.INCOMING, status = MessageStatus.FAILED, address = "+491701234", body = "", timestamp = 0, mmsReferenceId = "http://mmsc/1"),
+                attachmentsProvider = { emptyList() },
+                onRetryDownload = {},
+            )
+        }
+    }
 }

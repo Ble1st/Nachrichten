@@ -19,6 +19,7 @@ class ConversationListViewModel(application: Application) : AndroidViewModel(app
     fun deleteThread(threadId: Long) {
         viewModelScope.launch {
             app.messageRepository.deleteThread(threadId)
+            app.notifier.removeConversation(threadId)
         }
     }
 }

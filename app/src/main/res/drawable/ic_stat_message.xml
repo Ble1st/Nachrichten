@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Eigenes Statusleisten-Symbol (einfarbige Silhouette, Android färbt es selbst) statt
+     android.R.drawable.sym_action_chat – dieselbe Sprechblase wie das Monochrom-App-Symbol, nur auf
+     das 24-dp-Raster der Statusleiste zugeschnitten (Ausschnitt x 16..92, y 24..100 des 108er-Rasters). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="76"
+    android:viewportHeight="76"
+    android:tint="?android:attr/colorControlNormal">
+    <group android:translateX="-16" android:translateY="-24">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M28,32 h52 a10,10 0 0,1 10,10 v26 a10,10 0 0,1 -10,10 h-30 l-14,14 v-14 h-8 a10,10 0 0,1 -10,-10 v-26 a10,10 0 0,1 10,-10 z" />
+    </group>
+</vector>

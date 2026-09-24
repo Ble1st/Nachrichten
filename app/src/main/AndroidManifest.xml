@@ -7,6 +7,9 @@
          läuft über den Telefonie-Prozess des Systems (SmsManager.sendMultimediaMessage /
          downloadMultimediaMessage), nicht über einen eigenen HTTP-Client dieser App. -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <!-- Ohne Telefonie ist eine SMS-App wertlos – die Angabe macht das für Stores/ChromeOS explizit
+         (Lint: PermissionImpliesUnsupportedChromeOsHardware). -->
+    <uses-feature android:name="android.hardware.telephony" android:required="true" />
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.READ_SMS" />
@@ -54,6 +57,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Einziger Einstieg, über den eine bestimmte Unterhaltung per Thread-ID geöffnet werden
+             darf (Benachrichtigung, Konversations-Verknüpfung). NICHT exportiert: MainActivity selbst
+             muss exportiert bleiben (Launcher, SENDTO/SEND) und ignoriert das Thread-Extra, wenn der
+             Intent nicht über diesen Alias kam – siehe ThreadLaunchPolicy. -->
+        <activity-alias
+            android:name=".OpenThreadAlias"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
+
         <receiver
             android:name=".telephony.SmsDeliverReceiver"
             android:exported="true"
@@ -78,6 +90,10 @@
         <receiver android:name=".telephony.SmsStatusReceiver" android:exported="false" android:permission="android.permission.BROADCAST_SMS" />
         <receiver android:name=".telephony.MmsSendResultReceiver" android:exported="false" android:permission="android.permission.BROADCAST_SMS" />
         <receiver android:name=".telephony.MmsDownloadResultReceiver" android:exported="false" android:permission="android.permission.BROADCAST_SMS" />
+
+        <!-- Direktantwort/„Als gelesen markieren“ aus der Benachrichtigung: nur explizite
+             PendingIntents der App selbst, daher nicht exportiert und ohne Intent-Filter. -->
+        <receiver android:name=".notification.NotificationActionReceiver" android:exported="false" />
 
         <service
             android:name=".telephony.HeadlessSmsSendService"

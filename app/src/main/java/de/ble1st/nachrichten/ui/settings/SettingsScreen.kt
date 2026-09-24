@@ -20,7 +20,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,7 +53,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         isDefault = roleManager.isDefault()
     }
 
-    val showContent by app.preferences.showNotificationContent.collectAsState(initial = false)
+    val showContent by app.preferences.showNotificationContent.collectAsStateWithLifecycle(initialValue = false)
     val manageBlockedIntent = remember { SystemBlockList(context).manageIntent() }
 
     Scaffold(
@@ -62,7 +62,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 title = { Text(stringResource(R.string.settings_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.navigate_back))
                     }
                 },
             )

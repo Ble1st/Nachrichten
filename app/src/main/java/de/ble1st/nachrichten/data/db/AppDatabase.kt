@@ -11,7 +11,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import de.ble1st.nachrichten.data.address.AddressKeys
 import de.ble1st.nachrichten.data.crypto.DatabaseKeyStore
-import net.sqlcipher.database.SupportFactory
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 @Database(
     entities = [
@@ -116,10 +116,16 @@ abstract class AppDatabase : RoomDatabase() {
             )
         }
 
+        private const val DATABASE_NAME = "nachrichten.db"
+
+        /** sqlcipher-android (Nachfolger des abgekündigten android-database-sqlcipher) liest das
+         * bestehende SQLCipher-4-Format unverändert; entscheidend ist nur, dass dieselbe Passphrase als
+         * dieselben Rohbytes übergeben wird. Die Factory hält das Array für jede neue Verbindung – es
+         * darf also nicht nachträglich überschrieben werden. */
         fun create(context: Context, addressKey: (String) -> String): AppDatabase {
-            val passphrase = DatabaseKeyStore(context).getOrCreatePassphrase()
-            val factory = SupportFactory(passphrase)
-            return Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "nachrichten.db")
+            val passphrase = DatabaseKeyStore(context).getOrCreatePassphrase(context.getDatabasePath(DATABASE_NAME))
+            val factory = SupportOpenHelperFactory(passphrase)
+            return Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, DATABASE_NAME)
                 .openHelperFactory(factory)
                 .addMigrations(MIGRATION_1_2, migration2To3(addressKey))
                 .build()

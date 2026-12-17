@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onOpenLizenzen: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as NachrichtenApp
     val scope = rememberCoroutineScope()
@@ -108,6 +108,11 @@ fun SettingsScreen(onBack: () -> Unit) {
                     },
                 )
             }
+
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.lizenzen_title)) },
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenLizenzen),
+            )
         }
     }
 }

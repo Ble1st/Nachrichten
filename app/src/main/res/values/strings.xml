@@ -57,6 +57,9 @@
     <string name="new_message_draft_preview">Text: %1$s</string>
 
     <string name="settings_title">Einstellungen</string>
+    <string name="lizenzen_title">Lizenzen</string>
+    <string name="lizenzen_eigene">Lizenz</string>
+    <string name="lizenzen_drittanbieter">Drittanbieter-Hinweise</string>
     <string name="settings_default_app">Standard-SMS-App</string>
     <string name="settings_default_app_active">Aktiv</string>
     <string name="settings_default_app_inactive">Nicht aktiv – antippen zum Ändern</string>

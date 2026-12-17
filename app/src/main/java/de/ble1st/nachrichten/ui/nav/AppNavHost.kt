@@ -40,6 +40,7 @@ import de.ble1st.nachrichten.ui.conversation.ConversationScreen
 import de.ble1st.nachrichten.ui.conversations.ConversationListScreen
 import de.ble1st.nachrichten.ui.newmessage.NewMessageScreen
 import de.ble1st.nachrichten.ui.onboarding.OnboardingScreen
+import de.ble1st.nachrichten.ui.settings.LizenzScreen
 import de.ble1st.nachrichten.ui.settings.SettingsScreen
 
 private object Routes {
@@ -48,6 +49,7 @@ private object Routes {
     const val CONVERSATION = "conversation/{threadId}"
     const val NEW_MESSAGE = "new_message"
     const val SETTINGS = "settings"
+    const val LIZENZEN = "lizenzen"
 
     fun conversation(threadId: Long) = "conversation/$threadId"
 }
@@ -168,7 +170,10 @@ fun AppNavHost(launchRequest: LaunchRequest?, onLaunchHandled: () -> Unit) {
                 )
             }
             composable(Routes.SETTINGS) {
-                SettingsScreen(onBack = { navController.popBackStack() })
+                SettingsScreen(onBack = { navController.popBackStack() }, onOpenLizenzen = { navController.navigate(Routes.LIZENZEN) })
+            }
+            composable(Routes.LIZENZEN) {
+                LizenzScreen(onBack = { navController.popBackStack() })
             }
         }
 

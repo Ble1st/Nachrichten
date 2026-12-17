@@ -30,8 +30,14 @@ class SmsSender(private val context: Context) {
             }
             smsManager.sendMultipartTextMessage(address, null, parts, sentIntents, deliveryIntents)
             true
-        } catch (e: Exception) {
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "SMS-Adresse oder Text wurde abgelehnt (messageId=$messageId)", e)
+            false
+        } catch (e: IllegalStateException) {
             Log.w(TAG, "SMS konnte nicht an das System übergeben werden (messageId=$messageId)", e)
+            false
+        } catch (e: SecurityException) {
+            Log.w(TAG, "SMS ohne Berechtigung oder Standard-Rolle nicht möglich (messageId=$messageId)", e)
             false
         }
     }

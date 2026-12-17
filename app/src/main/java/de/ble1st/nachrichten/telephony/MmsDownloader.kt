@@ -30,8 +30,14 @@ class MmsDownloader(private val context: Context) {
             )
             smsManagerFor(context, subscriptionId).downloadMultimediaMessage(context, contentLocation, uri, null, downloadedIntent)
             true
-        } catch (e: Exception) {
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "MMS-Download wurde abgelehnt (messageId=$messageId)", e)
+            false
+        } catch (e: IllegalStateException) {
             Log.w(TAG, "MMS-Download konnte nicht gestartet werden (messageId=$messageId)", e)
+            false
+        } catch (e: SecurityException) {
+            Log.w(TAG, "MMS-Download ohne Berechtigung oder Standard-Rolle nicht möglich (messageId=$messageId)", e)
             false
         }
     }

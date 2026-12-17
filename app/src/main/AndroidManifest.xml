@@ -29,7 +29,8 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Nachrichten">
+        android:theme="@style/Theme.Nachrichten"
+        android:usesCleartextTraffic="false">
 
         <activity
             android:name=".MainActivity"

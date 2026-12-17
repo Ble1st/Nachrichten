@@ -2,6 +2,7 @@ package de.ble1st.nachrichten.data
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.SQLException
 import android.net.Uri
 import android.provider.Telephony
 import android.util.Log
@@ -9,6 +10,7 @@ import de.ble1st.nachrichten.telephony.NO_SUBSCRIPTION
 import de.ble1st.nachrichten.telephony.mmspdu.MmsHeaders
 import de.ble1st.nachrichten.telephony.mmspdu.WspCodec
 import java.io.File
+import java.io.IOException
 
 private const val TAG = "TelephonyProviderSync"
 
@@ -158,8 +160,14 @@ class TelephonyProviderSync(private val context: Context) {
     private inline fun guarded(block: () -> Unit) {
         try {
             block()
-        } catch (e: Exception) {
+        } catch (e: SQLException) {
             Log.w(TAG, "Schreiben in den Telephony-Provider fehlgeschlagen", e)
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "Telephony-Provider hat die Werte abgelehnt", e)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Kein Zugriff auf den Telephony-Provider (Rolle entzogen?)", e)
+        } catch (e: IOException) {
+            Log.w(TAG, "MMS-Teil konnte nicht in den Provider geschrieben werden", e)
         }
     }
 

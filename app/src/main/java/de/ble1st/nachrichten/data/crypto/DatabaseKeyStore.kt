@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import java.io.File
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -72,8 +73,14 @@ class DatabaseKeyStore(private val context: Context) {
         val encoded = prefs.getString(KEY_PASSPHRASE_ENCRYPTED, null) ?: return null
         return try {
             decrypt(encoded)
-        } catch (e: Exception) {
+        } catch (e: GeneralSecurityException) {
             Log.e(TAG, "Gespeicherte Passphrase nicht entschlüsselbar (${e.javaClass.simpleName})", e)
+            null
+        } catch (e: IllegalStateException) {
+            Log.e(TAG, "Keystore-Schlüssel nicht nutzbar (${e.javaClass.simpleName})", e)
+            null
+        } catch (e: IllegalArgumentException) {
+            Log.e(TAG, "Gespeicherte Passphrase ist beschädigt (${e.javaClass.simpleName})", e)
             null
         }
     }
@@ -153,6 +160,9 @@ class DatabaseKeyStore(private val context: Context) {
         val combined = Base64.decode(encoded, Base64.NO_WRAP)
         require(combined.size > IV_BYTES) { "Chiffrat zu kurz" }
         val cipher = Cipher.getInstance(TRANSFORMATION)
+        // Kein wiederverwendeter IV: encrypt() laesst sich den IV vom Cipher erzeugen und stellt ihn
+        // dem Chiffrat voran, decrypt() liest genau diesen IV hier wieder aus.
+        // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
         cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_BITS, combined, 0, IV_BYTES))
         return cipher.doFinal(combined, IV_BYTES, combined.size - IV_BYTES)
     }

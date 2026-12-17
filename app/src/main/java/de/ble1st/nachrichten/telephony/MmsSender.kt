@@ -10,6 +10,7 @@ import de.ble1st.nachrichten.NachrichtenApp
 import de.ble1st.nachrichten.telephony.mmspdu.MmsPart
 import de.ble1st.nachrichten.telephony.mmspdu.MmsPduWriter
 import java.io.File
+import java.io.IOException
 
 private const val TAG = "MmsSender"
 
@@ -45,11 +46,21 @@ class MmsSender(private val context: Context) {
             )
             smsManagerFor(context, subscriptionId).sendMultimediaMessage(context, uri, null, null, sentIntent)
             true
-        } catch (e: Exception) {
-            Log.w(TAG, "MMS konnte nicht an das System übergeben werden (messageId=$messageId)", e)
-            file.delete()
-            false
+        } catch (e: IOException) {
+            abgebrochen(file, messageId, "MMS-PDU konnte nicht geschrieben werden", e)
+        } catch (e: IllegalArgumentException) {
+            abgebrochen(file, messageId, "MMS wurde vom System abgelehnt", e)
+        } catch (e: IllegalStateException) {
+            abgebrochen(file, messageId, "MMS konnte nicht an das System übergeben werden", e)
+        } catch (e: SecurityException) {
+            abgebrochen(file, messageId, "MMS ohne Berechtigung oder Standard-Rolle nicht möglich", e)
         }
+    }
+
+    private fun abgebrochen(file: File, messageId: Long, grund: String, e: Exception): Boolean {
+        Log.w(TAG, "$grund (messageId=$messageId)", e)
+        file.delete()
+        return false
     }
 }
 

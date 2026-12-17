@@ -160,9 +160,9 @@ class DatabaseKeyStore(private val context: Context) {
         val combined = Base64.decode(encoded, Base64.NO_WRAP)
         require(combined.size > IV_BYTES) { "Chiffrat zu kurz" }
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection -- der IV wird nicht
-        // wiederverwendet: encrypt() nimmt den frischen, zufälligen IV aus dem Cipher-Objekt,
-        // decrypt() liest genau diesen IV aus dem Chiffrat zurück.
+        // Kein wiederverwendeter IV: encrypt() laesst sich den IV vom Cipher erzeugen und stellt ihn
+        // dem Chiffrat voran, decrypt() liest genau diesen IV hier wieder aus.
+        // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
         cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_BITS, combined, 0, IV_BYTES))
         return cipher.doFinal(combined, IV_BYTES, combined.size - IV_BYTES)
     }
